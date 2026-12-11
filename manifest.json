@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Odooify",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "homepage_url": "https://github.com/cancodr/thunderbird-odooify",
   "description": "Add an incoming email as a new CRM opportunity or attach it to selected existing Odoo records.",
   "browser_specific_settings": {

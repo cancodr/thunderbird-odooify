@@ -1,10 +1,10 @@
 # ATN reviewer notes
 
-Current source version: Odooify 0.3.1. No public listing has been submitted. Confirm and update these notes for the exact submission build, including the live-validation results and private reviewer access arrangements.
+Current source version: Odooify 0.3.2. No public listing has been submitted. Confirm and update these notes for the exact submission build, including the live-validation results and private reviewer access arrangements.
 
 Odooify is an independent GPLv2 fork of Joerg Steffens' Odoo Email Connector / thunderbird2odoo v0.7.0 (775902ebc03a346d1cc2d51bbede22411dd703c3). The controller, settings and import workflow were replaced; the JSON-2 API foundation was retained and modified. See LICENSE, NOTICE.txt, ATTRIBUTIONS.md and README.upstream.md. Distinct add-on ID: odoo-mail-link@elkor.net. Repository: https://github.com/cancodr/thunderbird-odooify.
 
-Build with Node.js 22+: node scripts/build.mjs. No npm installation or external build dependencies are needed. It runs syntax and automated checks, then writes deterministic odooify-0.3.1.xpi, odooify-0.3.1-source.zip and SHA256SUMS.txt files to dist/. Runtime JavaScript is readable and not transpiled or minified. Legacy upstream UI/import modules retained in the source archive are excluded from the XPI. See scripts/build.mjs for the runtime allowlist.
+Build with Node.js 22+: node scripts/build.mjs. No npm installation or external build dependencies are needed. It runs syntax and automated checks, then writes deterministic odooify-0.3.2.xpi, odooify-0.3.2-source.zip and SHA256SUMS.txt files to dist/. Runtime JavaScript is readable and not transpiled or minified. Legacy upstream UI/import modules retained in the source archive are excluded from the XPI. See scripts/build.mjs for the runtime allowlist.
 
 Permissions:
 

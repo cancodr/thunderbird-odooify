@@ -1,5 +1,9 @@
 # Change log
 
+## 0.3.2, December 11, 2026
+
+- Remove the redundant URL hint beneath the record URL field. Preserve the status panel's reserved height and layout.
+
 ## 0.3.1, December 11, 2026
 
 - Organize existing-record selection into underlined URL, Search and Recent desktop tabs, starting on URL with email details expanded and an inline Check button.

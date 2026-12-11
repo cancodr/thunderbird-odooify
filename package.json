@@ -1,6 +1,6 @@
 {
   "name": "odooify",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Odooify add-on for Thunderbird 153 ESR and Odoo 19.3",
   "license": "GPL-2.0-only",
   "repository": {

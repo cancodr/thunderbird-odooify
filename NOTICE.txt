@@ -1,4 +1,4 @@
-Odooify 0.3.1
+Odooify 0.3.2
 Fork modifications made December 4-11, 2026.
 
 Derived from Odoo Email Connector / thunderbird2odoo v0.7.0

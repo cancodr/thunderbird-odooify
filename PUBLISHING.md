@@ -1,6 +1,6 @@
 # Publishing Odooify
 
-The public source repository is https://github.com/cancodr/thunderbird-odooify. The current version is **Odooify 0.3.1**. A source push does not create a GitHub release or submit an add-on to Thunderbird Add-ons (ATN). ATN submission and acceptance remain pending.
+The public source repository is https://github.com/cancodr/thunderbird-odooify. The current version is **Odooify 0.3.2**. A source push does not create a GitHub release or submit an add-on to Thunderbird Add-ons (ATN). ATN submission and acceptance remain pending.
 
 ## Attribution and source distribution
 
@@ -8,7 +8,7 @@ Odooify is derived from Odoo Email Connector / thunderbird2odoo v0.7.0 by Joerg 
 
 ## Reproducible local build
 
-Use Node.js 22 or later. No npm installation, transpilation, external build service or runtime dependency is required. From the repository root, run `node scripts/build.mjs`. It checks syntax, runs the active tests, and writes `dist/odooify-0.3.1.xpi`, `dist/odooify-0.3.1-source.zip` and `dist/SHA256SUMS.txt`. The archive ordering and timestamps are fixed; rebuilding unchanged source produces the same bytes. The source archive contains the files needed to run this command again.
+Use Node.js 22 or later. No npm installation, transpilation, external build service or runtime dependency is required. From the repository root, run `node scripts/build.mjs`. It checks syntax, runs the active tests, and writes `dist/odooify-0.3.2.xpi`, `dist/odooify-0.3.2-source.zip` and `dist/SHA256SUMS.txt`. The archive ordering and timestamps are fixed; rebuilding unchanged source produces the same bytes. The source archive contains the files needed to run this command again.
 
 GitHub Actions runs that same build and retains the XPI, source ZIP and checksums as a build artifact. It does not create a release or upload anything to ATN automatically. See README.md for current live-validation limits.
 
@@ -22,6 +22,6 @@ For future releases, update the version consistently in manifest.json and packag
 
 ## ATN submission material
 
-Use the developer hub at https://addons.thunderbird.net/developers/. The `addons.thunderbird.net/` directory contains the summary, description, full privacy-policy text and reviewer notes prepared for Odooify 0.3.1. Review them against the exact submission build. Choose GNU GPL version 2 as the license, credit the upstream project, and link the public repository for source and support. Paste the complete privacy policy into ATN's privacy field. Add screenshots made with synthetic email and records, and supply the matching XPI and source archive when requested.
+Use the developer hub at https://addons.thunderbird.net/developers/. The `addons.thunderbird.net/` directory contains the summary, description, full privacy-policy text and reviewer notes prepared for Odooify 0.3.2. Review them against the exact submission build. Choose GNU GPL version 2 as the license, credit the upstream project, and link the public repository for source and support. Paste the complete privacy policy into ATN's privacy field. Add screenshots made with synthetic email and records, and supply the matching XPI and source archive when requested.
 
 Provide reviewers with a dedicated, limited test account/database through ATN's private reviewer channel if they require one. Never commit credentials or place them in the public description or repository. Manual review is expected because this add-on requests access to messages. Submission and acceptance have not yet been performed.
