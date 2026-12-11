@@ -1,977 +1,350 @@
-/********************************************************************
- * Odoo Email Connector – Thunderbird MailExtension
- * Odoo >= 19
- ********************************************************************/
+// Odooify. Replaced upstream controller 2026-12-04.
+// Derived from Odoo Email Connector v0.7.0 by Joerg Steffens. GPL-2.0, see LICENSE.
+// Modified 2026-12-07: focused parallel checks and safe per-operation timing.
+import { findMail, unifyMessageId, testOdooConnection } from "./lib/odooClient.js";
+import { validateConfig, connectionDetails, currentDestination, destinationFromDetails, accountScope } from "./lib/crmConfig.js";
+import { prepareEmail, omitExcludedInlineImages } from "./lib/thunderbirdMail.js";
+import { createOpportunityImporter, recordUrl } from "./lib/opportunityImport.js";
+import { createRequestScheduler } from "./lib/requestScheduler.js";
+import { resolveRecordUrl } from "./lib/recordTargets.js";
+import { getRecordSearchTypes, searchRecordTargets, recordSearchQuery } from "./lib/recordSearch.js";
+import { createMessageLinkStore } from "./lib/messageLinks.js";
+import { createMessageIndicators } from "./lib/messageIndicators.js";
 
-import {
-  testOdooConnection,
-  getConnectionInfo,
-  findMail,
-  findMails,
-  normalizeUrl,
-  searchMailMessages,
-  countMailMessages,
-  unifyMessageId,
-  listHelpdeskTeams,
-  isModelInstalled,
-} from "./lib/odooClient.js";
-import {
-  uploadMail,
-  decodeRawMail,
-  rewriteDeliveredTo,
-} from "./lib/odooMailUpload.js";
-import {
-  getCachedResult,
-  setCachedResult,
-  setCachedResults,
-  clearAllCache,
-  getCacheSize,
-  getLastSync,
-  setLastSync,
-  CACHE_KEY,
-} from "./lib/mailCache.js";
-import { findPredecessor as findPredecessorIn } from "./lib/predecessor.js";
-// lib/importChoice.js is a plain script (shared with the message display
-// scripts), so it publishes its API on globalThis instead of exporting it.
-import "./lib/importChoice.js";
+import { createImportReviewState, emailSignature, attachmentIndices } from "./lib/importReviewState.js";
 
-const {
-  MODEL_TICKET,
-  MODEL_LEAD,
-  MODEL_GENERIC,
-  getTeamChoices,
-  getImportModelChoices,
-  getModelLabel,
-  resolveImportModel,
-  resolveTeamId,
-} = globalThis.OdooImportChoice;
-
-const MENU_ID_CONNECTOR = "odoo-connector";
-const MENU_ID_IMPORT = "odoo-import";
-const MENU_ID_VERIFY = "odoo-verify";
-const MENU_ID_SYNC = "odoo-sync";
-
-const menuIds = new Set();
-menuIds
-  .add(MENU_ID_CONNECTOR)
-  .add(MENU_ID_IMPORT)
-  .add(MENU_ID_VERIFY)
-  .add(MENU_ID_SYNC);
-
-const EN_DASH = "\u2013";
-
-async function cacheFoundResult(entryId, model, resId, odooMessageId) {
-  const entry = {
-    status: "found",
-    model: model || false,
-    resId: resId || false,
-    odooMessageId: odooMessageId || null,
-    parentMessageId: null,
+const reviewState = createImportReviewState(browser.storage.local);
+const SETTINGS = ["url", "db", "apikey", "crmTeamId", "crmStageId", "connectionUid", "connectionUserName"];
+const sessions = new Map();
+const importer = createOpportunityImporter({ storage: browser.storage.local });
+const messageLinks = createMessageLinkStore(browser.storage.local);
+const messageIndicators = createMessageIndicators({ browser, links: messageLinks, readConfig: linkConfig });
+let busy = false;
+const serverQueues = new Map();
+const now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
+function operation(requestId) {
+  const started = now();
+  const requestTimings = [];
+  const steps = [];
+  const report = label => {
+    if (typeof requestId !== "string" || !requestId || requestId.length > 100) return;
+    try { Promise.resolve(browser.runtime.sendMessage({ action: "importProgress", requestId, label })).catch(() => {}); }
+    catch { /* A closed review window must not change the result of an import. */ }
   };
-  await setCachedResult(entryId, entry);
-  return entry;
-}
-
-async function cacheParentFoundResult(entryId, parentMessageId) {
-  const entry = {
-    status: "parent_found",
-    model: null,
-    resId: null,
-    odooMessageId: null,
-    parentMessageId: parentMessageId,
+  return {
+    report,
+    observe: timing => requestTimings.push(timing),
+    async step(label, work) {
+      report(label);
+      const start = now();
+      let ok = false;
+      try { const result = await work(); ok = true; return result; }
+      finally { steps.push({ label, durationMs: Math.max(0, Math.round(now() - start)), ok }); }
+    },
+    diagnostic: () => ({ elapsedMs: Math.max(0, Math.round(now() - started)), requestTimings, steps }),
   };
-  await setCachedResult(entryId, entry);
-  return entry;
 }
-
-async function cacheNotFoundResult(entryId) {
-  const entry = {
-    status: "not_found",
-    model: null,
-    resId: null,
-    odooMessageId: null,
-    parentMessageId: null,
-  };
-  await setCachedResult(entryId, entry);
-  return entry;
+async function together(promises) {
+  const results = await Promise.allSettled(promises);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  return results.map(result => result.value);
 }
-
-function enrichEntry(cfg, entry) {
-  if (!entry) return null;
-  entry.baseUrl = normalizeUrl(cfg.url, "odoo");
-  if (entry.odooMessageId)
-    entry.messageSlug = normalizeUrl("mail.message", entry.odooMessageId);
-  if (entry.model && entry.resId)
-    entry.modelSlug = normalizeUrl(entry.model, entry.resId);
-  return entry;
-}
-
-async function enrichWithParentUrl(cfg, entry) {
-  if (!entry || !entry.parentMessageId) return entry;
-  const parentEntry = await getCachedResult(entry.parentMessageId);
-  if (parentEntry) {
-    if (parentEntry.odooMessageId)
-      entry.parentMessageSlug = normalizeUrl(
-        "mail.message",
-        parentEntry.odooMessageId,
-      );
-    if (parentEntry.model && parentEntry.resId)
-      entry.parentModelSlug = normalizeUrl(
-        parentEntry.model,
-        parentEntry.resId,
-      );
-  }
-  return entry;
-}
-
-async function enrichFull(cfg, entry) {
-  if (!entry) return entry;
-  enrichEntry(cfg, entry);
-  return await enrichWithParentUrl(cfg, entry);
-}
-
-function getUrl(entry) {
-  if (!entry) {
-    return null;
-  }
-  if (entry.modelSlug) return normalizeUrl(entry.baseUrl, entry.modelSlug);
-  if (entry.messageSlug) return normalizeUrl(entry.baseUrl, entry.messageSlug);
-  if (entry.parentModelSlug)
-    return normalizeUrl(entry.baseUrl, entry.parentModelSlug);
-  if (entry.parentMessageSlug)
-    return normalizeUrl(entry.baseUrl, entry.parentMessageSlug);
-  return null;
-}
-
-function findPredecessor(cfg, pids) {
-  return findPredecessorIn(cfg, pids, {
-    findMails,
-    getCachedResult,
-    cacheFoundResult,
-    cacheNotFoundResult,
-  });
-}
-
-function notify(title, message, sticky = false) {
-  console.debug(title + ": " + message);
-  browser.notifications.create("thunderbird2odoo-" + Date.now(), {
-    type: "basic",
-    iconUrl: browser.runtime.getURL("icons/odoo-48.png"),
-    title: title,
-    message: message,
-    ...(sticky ? { priority: 2 } : {}),
-  });
-}
-
-async function copyToClipboard(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch (err) {
-    console.warn("clipboard write failed:", err);
-    return false;
-  }
-}
-
-function buildNotification(prefix, r) {
-  let title = "Odoo";
-  let message = "";
-
-  if (r.status === "found" && r.model && r.resId) {
-    title = "Odoo – " + r.model + " " + (r.resId || "");
-    message = prefix;
-  } else {
-    message =
-      prefix + (r.odooMessageId ? " (message " + r.odooMessageId + ")" : "");
-  }
-
-  if (r.modelSlug) message += "\n" + normalizeUrl(r.baseUrl, r.modelSlug);
-  if (r.messageSlug && r.messageSlug !== r.modelSlug)
-    message += "\n" + normalizeUrl(r.baseUrl, r.messageSlug);
-
-  return { title, message };
-}
-
-async function showResult(prefix, r, cfg, sticky = false) {
-  enrichEntry(cfg, r);
-  const n = buildNotification(prefix, r);
-  let message = n.message;
-  const url = r.modelSlug
-    ? normalizeUrl(r.baseUrl, r.modelSlug)
-    : r.messageSlug
-      ? normalizeUrl(r.baseUrl, r.messageSlug)
-      : null;
-  if (url) {
-    const copied = await copyToClipboard(url);
-    if (copied) {
-      message += "\nURL copied to clipboard";
-    }
-  }
-  notify(n.title, message, sticky);
-}
-
-let _cachedConfig = null;
-
-browser.storage.onChanged.addListener((changes, area) => {
-  if (
-    area === "local" &&
-    [
-      "url",
-      "db",
-      "apikey",
-      "helpdeskTeamId",
-      "helpdeskTeams",
-      "rewriteDeliveredTo",
-    ].some((k) => k in changes)
-  )
-    _cachedConfig = null;
-});
-
-async function get_config() {
-  if (_cachedConfig) return _cachedConfig;
-  _cachedConfig = await browser.storage.local.get([
-    "url",
-    "db",
-    "apikey",
-    "helpdeskTeamId",
-    "helpdeskTeams",
-    "rewriteDeliveredTo",
-  ]);
-  return _cachedConfig;
-}
-
-function errorResult(err) {
-  return { ok: false, error: err.message };
-}
-
-async function requireConfig() {
-  const cfg = await get_config();
-  if (!cfg.url || !cfg.apikey) return null;
+async function config() { return validateConfig(await browser.storage.local.get(SETTINGS)); }
+async function linkConfig() {
+  const cfg = validateConfig(await browser.storage.local.get(SETTINGS), false);
+  if (!Number.isSafeInteger(cfg.connectionUid) || cfg.connectionUid < 1) throw new Error("Test and save your Odoo connection in Settings first.");
   return cfg;
 }
-
-async function findAndCache(cfg, id) {
-  const result = await findMail(cfg, id);
-  if (result.status === "found") {
-    return await cacheFoundResult(
-      id,
-      result.model,
-      result.resId,
-      result.odooMessageId,
-    );
+function normalizedHeaderId(header) {
+  const id = typeof header?.headerMessageId === "string" ? unifyMessageId(header.headerMessageId) : "";
+  return id && !/[\s<>]/.test(id) ? id : null;
+}
+async function linkedMessage(tabId, expectedMessageId) {
+  if (!Number.isSafeInteger(tabId) || tabId < 0) throw new Error("Select an email in Thunderbird first.");
+  const header = await browser.messageDisplay.getDisplayedMessage(tabId);
+  if (!header || (expectedMessageId !== undefined && header.id !== expectedMessageId)) throw new Error("The selected email changed. Open its Odoo links again.");
+  const messageId = normalizedHeaderId(header);
+  if (!messageId) throw new Error("This email has no usable Message-ID for saved Odoo links.");
+  const cfg = await linkConfig();
+  const links = await messageLinks.list(cfg, cfg.connectionUid, messageId);
+  const current = await browser.messageDisplay.getDisplayedMessage(tabId);
+  const currentConfig = await linkConfig();
+  if (!current || current.id !== header.id || normalizedHeaderId(current) !== messageId || accountScope(currentConfig,currentConfig.connectionUid) !== accountScope(cfg,cfg.connectionUid)) {
+    throw new Error("The email or Odoo connection changed. Open the Odoo links again.");
   }
+  return { messageId: header.id, links };
+}
+async function openLinkedRecord(tabId, expectedMessageId, model, id) {
+  const result = await linkedMessage(tabId, expectedMessageId);
+  const target = result.links.find(link => link.model === model && link.id === id);
+  if (!target) throw new Error("No saved successful import matches this record for the selected email.");
+  await browser.windows.openDefaultBrowser(target.url);
+}
+async function permitted(cfg) {
+  const allowed = await browser.permissions.contains({ origins: [`${cfg.url}/*`] });
+  if (!allowed) throw new Error("Grant access to this Odoo server by testing the connection in the add-on settings.");
+  if (!serverQueues.has(cfg.url)) serverQueues.set(cfg.url, createRequestScheduler());
+  cfg.requestScheduler = serverQueues.get(cfg.url);
+}
+function fingerprint(cfg) { return JSON.stringify(SETTINGS.map(k => cfg[k] ?? null)); }
+function errorMessage(error) {
+  return error?.name === "AbortError" ? "The request timed out. If an import was running, its outcome may be uncertain. Recheck this email's status before trying again." : error?.message || "The operation failed.";
+}
+async function notify(message) {
+  await browser.notifications.create({ type: "basic", iconUrl: browser.runtime.getURL("icons/odooify-48.png"), title: "Odooify", message });
+}
+async function openImport(messageId, checkStatus = false, mode = "new") {
+  await browser.windows.create({ url: browser.runtime.getURL(`import.html?message=${messageId}${checkStatus ? "&check=1" : ""}${mode === "existing" ? "&mode=existing" : ""}`), type: "popup", width: 680, height: 760 });
+}
+await browser.menus.removeAll();
+browser.menus.create({ id: "elkor", title: "Odooify", contexts: ["message_list"] });
+browser.menus.create({ id: "elkor-add", parentId: "elkor", title: "Push to Odoo", contexts: ["message_list"] });
+browser.menus.create({ id: "elkor-attach", parentId: "elkor", title: "Attach to existing record…", contexts: ["message_list"] });
+browser.menus.create({ id: "elkor-verify", parentId: "elkor", title: "Check Odoo status", contexts: ["message_list"] });
+browser.menus.create({ id: "elkor-settings", parentId: "elkor", title: "Settings", contexts: ["message_list"] });
+browser.menus.onShown.addListener(async info => {
+  const single = info.selectedMessages?.messages?.length === 1 && !info.selectedMessages?.id;
+  try {
+    await browser.menus.update("elkor-add", { enabled: single });
+    await browser.menus.update("elkor-attach", { enabled: single });
+    await browser.menus.update("elkor-verify", { enabled: single });
+    await browser.menus.refresh();
+  } catch (err) { console.warn("Elkor menu update failed:", errorMessage(err)); }
+});
+browser.menus.onClicked.addListener(async info => {
+  try {
+    if (info.menuItemId === "elkor-settings") return await browser.runtime.openOptionsPage();
+    if (!["elkor-add", "elkor-attach", "elkor-verify"].includes(info.menuItemId)) return;
+    const selected = info.selectedMessages;
+    if (selected?.messages?.length !== 1 || selected.id) throw new Error("Select exactly one email to use this action.");
+    await openImport(selected.messages[0].id, info.menuItemId === "elkor-verify", info.menuItemId === "elkor-attach" ? "existing" : "new");
+  } catch (err) { await notify(errorMessage(err)); }
+});
+browser.messageDisplayAction?.onClicked.addListener(async tab => {
+  try {
+    const result = await linkedMessage(tab.id);
+    if (result.links.length === 1) {
+      const target = result.links[0];
+      await openLinkedRecord(tab.id, result.messageId, target.model, target.id);
+    } else if (result.links.length > 1) {
+      // A second destination may have completed since this button was painted.
+      await browser.windows.create({ url: browser.runtime.getURL(`messageLinks.html?tab=${tab.id}`), type: "popup", width: 420, height: 500 });
+    } else {
+      await messageIndicators.refreshTab(tab.id);
+      await notify("No saved successful Odoo import was found for this email.");
+    }
+  } catch (err) { await notify(errorMessage(err)); }
+});
+await messageIndicators.start();
+
+async function currentIdentity(cfg) {
+  const context = await testOdooConnection(cfg);
+  if (context.uid !== cfg.connectionUid) throw new Error("The connected Odoo user changed. Test and save the settings again.");
+  return {uid:context.uid,userName:cfg.connectionUserName || `Odoo user ${context.uid}`};
+}
+async function prepare(messageId, op, checkStatus = false, mode = "new") {
+  const cfg = await config();
+  cfg.onRequestTiming = op.observe;
+  await permitted(cfg);
+  const header = await browser.messages.get(messageId);
+  const earlyId = typeof header.headerMessageId === "string" ? unifyMessageId(header.headerMessageId) : null;
+  const usableId = earlyId && !/[\s<>]/.test(earlyId) ? earlyId : null;
+  const emailWork = op.step("Reading the selected email and its attachments…", () => prepareEmail(browser, messageId, header));
+  const [destination, email, existing] = await together([
+    op.step(mode === "existing" ? "Checking your Odoo account…" : "Checking your Odoo account and CRM destination…", () => mode === "existing" ? currentIdentity(cfg) : currentDestination(cfg)),
+    emailWork,
+    checkStatus && mode !== "existing" ? op.step("Checking whether this email already exists in Odoo…", async () => findMail(cfg, usableId || (await emailWork).messageId)) : Promise.resolve({ status: "unchecked" }),
+  ]);
+  if (usableId && email.messageId !== usableId) throw new Error("Thunderbird reported inconsistent Message-IDs. Refresh the selected email before importing it.");
+  const pending = await importer.pending(cfg, destination.uid, email.messageId);
+  const token = crypto.randomUUID();
+  if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
+  const session = { mode, destination, email, thunderbirdMessageId: messageId, signature:await emailSignature(email), fingerprint: fingerprint(cfg), createdAt: Date.now(), scope: accountScope(cfg, destination.uid) };
+  const savedReview = await reviewState.view(session);
+  if (pending && !pending.complete && savedReview.selectedAttachments === null) savedReview.selectionNotice="This earlier import predates saved attachment choices. Review its existing attachments in Odoo before continuing.";
+  sessions.set(token, session);
+  return { ...savedReview, token, subject: email.subject, from: email.from, replyTo: email.contactEmail, date: email.date,
+    attachments: email.attachments.map(f => ({ name: f.name, size: f.size, inline:f.inline === true })), hasReferences: email.hasReferences,
+    owner: destination.userName, team: destination.team?.name || "", stage: destination.stage?.name || "", server: cfg.url,
+    recoverable: !!pending && !pending.complete,
+    existing: existing.status === "found" ? { ...existing, url: existing.model && existing.resId ? recordUrl(cfg, existing.model, existing.resId) : null } : null };
+}
+async function checkRecordTarget(token, input, op) {
+  if (busy) throw new Error("Wait for the current import to finish before changing destinations.");
+  const session = sessions.get(token);
+  if (!session || session.mode !== "existing" || Date.now() - session.createdAt > 30*60*1000) throw new Error("This review expired. Open Attach to existing record again.");
+  session.target = null;
+  session.targetUrl = null;
+  const validation = crypto.randomUUID();session.targetValidation = validation;
+  const cfg = await config();cfg.onRequestTiming = op.observe;
+  if (fingerprint(cfg) !== session.fingerprint) throw new Error("The connection settings changed. Open the review again.");
+  await permitted(cfg);
+  const identity = await currentIdentity(cfg);
+  if (accountScope(cfg,identity.uid) !== session.scope) throw new Error("The Odoo account changed. Open the review again.");
+  const targetUrl = String(input || "").trim();
+  const target = await op.step("Reading the selected Odoo record…", () => resolveRecordUrl(cfg,targetUrl));
+  if (sessions.get(token) !== session || session.targetValidation !== validation) throw new Error("This destination check was superseded. Check the URL again.");
+  session.target = target;session.targetUrl = targetUrl;
+  try {return {target,...await reviewState.checkTarget(session)};}
+  catch (err) {session.target=null;session.targetUrl=null;throw err;}
+}
+async function searchSession(token, op) {
+  if (busy) throw new Error("Wait for the current import to finish before searching destinations.");
+  const session = reviewedSession(token);
+  if (session.mode !== "existing") throw new Error("Open Attach to existing record to search destinations.");
+  const cfg = await config();cfg.onRequestTiming = op.observe;
+  if (fingerprint(cfg) !== session.fingerprint) throw new Error("The connection settings changed. Open the review again.");
+  await permitted(cfg);
+  const identity = await currentIdentity(cfg);
+  if (accountScope(cfg,identity.uid) !== session.scope) throw new Error("The Odoo account changed. Open the review again.");
+  return {session,cfg};
+}
+async function verifySearchSession(token, session) {
+  if (reviewedSession(token) !== session || fingerprint(await config()) !== session.fingerprint) throw new Error("The review or connection settings changed. Open the review again.");
+}
+async function recordSearchCatalog(session, cfg, op) {
+  if (!session.searchCatalog) session.searchCatalog = await op.step("Loading searchable Odoo record types…", () => getRecordSearchTypes(cfg));
+  return session.searchCatalog;
+}
+async function discoverRecordSearch(token, op) {
+  const {session,cfg} = await searchSession(token,op);
+  const catalog = await recordSearchCatalog(session,cfg,op);
+  await verifySearchSession(token,session);
+  return catalog;
+}
+async function searchRecords(token, query, model, op) {
+  // Reject an empty/oversized search before making any Odoo request.
+  const normalized = recordSearchQuery(query);
+  const {session,cfg} = await searchSession(token,op);
+  const catalog = await recordSearchCatalog(session,cfg,op);
+  const result = await op.step("Searching Odoo records…", () => searchRecordTargets(cfg,{query:normalized,model,catalog}));
+  await verifySearchSession(token,session);
   return result;
 }
-
-async function setup() {
-  browser.menus.removeAll();
-
-  const cfg = await get_config();
-
-  if (!cfg.url || !cfg.apikey) {
-    return;
-  }
-
-  const hasPermission = await browser.permissions.contains({
-    origins: ["*://*/*"],
-  });
-  if (hasPermission) {
-    try {
-      await testOdooConnection(cfg);
-    } catch (err) {
-      console.warn("setup: connection test failed, menus still created:", err);
-    }
-  } else {
-    console.debug(
-      "setup: host permission not granted yet, skipping connection test",
-    );
-  }
-
-  const icon = {
-    16: "icons/odoo-16.png",
-    32: "icons/odoo-32.png",
-    48: "icons/odoo-48.png",
-    96: "icons/odoo-96.png",
-    128: "icons/odoo-128.png",
-  };
-
-  browser.menus.create({
-    id: MENU_ID_CONNECTOR,
-    title: "Odoo Email Connector",
-    contexts: ["message_list"],
-    icons: icon,
-  });
-
-  browser.menus.create({
-    id: MENU_ID_IMPORT,
-    title: "Import this email",
-    parentId: MENU_ID_CONNECTOR,
-    contexts: ["message_list"],
-    icons: icon,
-  });
-
-  browser.menus.create({
-    id: MENU_ID_VERIFY,
-    title: "Verify",
-    parentId: MENU_ID_CONNECTOR,
-    contexts: ["message_list"],
-    icons: icon,
-  });
-
-  browser.menus.create({
-    id: MENU_ID_SYNC,
-    title: "Sync message status from Odoo",
-    parentId: MENU_ID_CONNECTOR,
-    contexts: ["message_list"],
-    icons: icon,
+function reviewedSession(token) {
+  const session = sessions.get(token);
+  if (!session || Date.now()-session.createdAt > 30*60*1000) throw new Error("This review expired. Open Push to Odoo again.");
+  return session;
+}
+async function localReviewSession(token) {
+  const session = reviewedSession(token), cfg = await config();
+  if (fingerprint(cfg) !== session.fingerprint) throw new Error("The settings changed after this review. Open Push to Odoo again.");
+  return session;
+}
+async function unfinished(session) {
+  const journal = (await browser.storage.local.get("elkorImportJournal")).elkorImportJournal || {};
+  return Object.entries(journal).some(([key,entry]) => {
+    let parts;try {parts=JSON.parse(key);} catch {return false;}
+    return parts[0] === session.scope && parts[1] === session.email.messageId && !entry.complete;
   });
 }
-
-browser.menus.onShown.addListener((info) => {
-  if (menuIds.size === 0) return;
-  const selectedCount = info.selectedMessages?.messages?.length ?? 0;
-  browser.menus.update(MENU_ID_CONNECTOR, { visible: selectedCount >= 1 });
-  browser.menus.update(MENU_ID_IMPORT, { visible: selectedCount === 1 });
-  browser.menus.update(MENU_ID_VERIFY, {
-    visible: selectedCount >= 1,
-    title:
-      selectedCount > 1 ? "Verify " + selectedCount + " messages" : "Verify",
-  });
-  browser.menus.update(MENU_ID_SYNC, { visible: true });
-  browser.menus.refresh();
-});
-
-function getMessageIdFromRaw(raw) {
-  const match = raw.match(/^Message-ID:\s*<([^>]+)>/im);
-  return match ? match[1] : null;
-}
-
-function collectPredecessorIds(inReplyToRaw, referencesRaw) {
-  const ids = [];
-  if (inReplyToRaw) {
-    const match = inReplyToRaw.match(/<[^>]+>/);
-    if (match) ids.push(unifyMessageId(match[0]));
-  }
-  if (referencesRaw) {
-    const refIds = referencesRaw.match(/<[^>]+>/g);
-    if (refIds) {
-      for (let i = refIds.length - 1; i >= 0; i--) {
-        const id = unifyMessageId(refIds[i]);
-        if (!ids.includes(id)) ids.push(id);
-      }
-    }
-  }
-  return ids;
-}
-
-function extractPredecessorIds(decoded) {
-  const irtMatch = decoded.match(/^In-Reply-To:\s*<([^>]+)>/im);
-  const inReplyTo = irtMatch ? "<" + irtMatch[1] + ">" : null;
-  const refsMatch = decoded.match(/^References:\s*((?:.+(?:\r?\n[ \t].+)*))/im);
-  const references = refsMatch
-    ? refsMatch[1].replace(/\r?\n[ \t]+/g, " ")
-    : null;
-  return collectPredecessorIds(inReplyTo, references);
-}
-
-function extractPredecessorIdsFromHeaders(headers) {
-  const irt = headers["in-reply-to"];
-  const inReplyTo = irt?.[0] || null;
-  const refs = headers["references"];
-  const references = refs?.[0] || null;
-  return collectPredecessorIds(inReplyTo, references);
-}
-
-async function getHeaders(messageId) {
-  const full = await messenger.messages.getFull(messageId);
-  return full.headers;
-}
-
-async function showDialog(title, message, buttons = []) {
-  return (await openDialog(title, message, buttons)).choice;
-}
-
-/**
- * Opens dialog.html and waits for a button click.
- *
- * @param {Array<{title:string,value:*,tooltip?:string}>} buttons
- * @param {Array<{id:string,label:string,options:Array<{value:string,label:string}>,selected?:string}>} selects
- *   optional <select> fields shown above the buttons
- * @returns {Promise<{choice:*, values:Object<string,string>}>} the clicked
- *   button's value (-1 if the window was closed) and the select values
- */
-async function openDialog(title, message, buttons = [], selects = []) {
-  const params = new URLSearchParams({
-    title,
-    message,
-    buttons: JSON.stringify(buttons),
-  });
-  if (selects.length) params.set("selects", JSON.stringify(selects));
-  const url = browser.runtime.getURL("dialog.html?" + params);
-  const win = await browser.windows.create({
-    url: url,
-    type: "popup",
-    width: 600,
-    height: 360 + selects.length * 70,
-  });
-  let done = false;
-  return new Promise((resolve) => {
-    const cleanup = () => {
-      if (done) return;
-      done = true;
-      browser.runtime.onMessage.removeListener(msgListener);
-      browser.windows.onRemoved.removeListener(closeListener);
-    };
-    const msgListener = (msg) => {
-      if (msg.action === "dialogChoice" && msg.windowId === win.id) {
-        cleanup();
-        resolve({ choice: msg.choice, values: msg.values || {} });
-      }
-    };
-    const closeListener = (windowId) => {
-      if (windowId === win.id) {
-        cleanup();
-        resolve({ choice: -1, values: {} });
-      }
-    };
-    browser.runtime.onMessage.addListener(msgListener);
-    browser.windows.onRemoved.addListener(closeListener);
-  });
-}
-
-/**
- * Asks how to import an email that is not in Odoo and has no predecessor
- * there. Offers Opportunity and Generic as before; Ticket (and, with several
- * teams, a team select) only once Helpdesk teams were loaded.
- *
- * @returns {Promise<{model:string, teamId?:string}|null>} null if closed
- */
-async function askImportChoice(cfg) {
-  const buttons = getImportModelChoices(cfg).map((c) => ({
-    title: c.label,
-    value: c.value,
-    tooltip: c.tooltip,
-  }));
-  const selects = [];
-  const teams = getTeamChoices(cfg);
-  if (teams) {
-    selects.push({
-      id: "team",
-      label: "Helpdesk team (for tickets)",
-      ...teams,
-    });
-  }
-  const { choice, values } = await openDialog(
-    "Odoo Email Connector",
-    "This email and its predecessor are not in Odoo. How do you want to import it?",
-    buttons,
-    selects,
-  );
-  if (![MODEL_TICKET, MODEL_LEAD, MODEL_GENERIC].includes(choice)) return null;
-  const result = { model: choice };
-  if (choice === MODEL_TICKET && values.team) result.teamId = values.team;
-  return result;
-}
-
-async function importMessageById(tbMessageId, choice = null) {
-  const hasPermission = await browser.permissions.contains({
-    origins: ["*://*/*"],
-  });
-  if (!hasPermission) {
-    throw new Error(
-      "Host permission not granted. Open the add-on options and click 'Test connection' to grant access.",
-    );
-  }
-
-  const rawMail = await messenger.messages.getRaw(tbMessageId);
-  const mid = getMessageIdFromRaw(rawMail);
-  if (!mid) throw new Error("Could not extract Message-Id from email");
-  console.debug("importMessageById: Message-Id=" + mid);
-  const decoded = decodeRawMail(rawMail);
-
-  const cfg = await requireConfig();
-  if (!cfg) throw new Error("Not configured");
-
-  // Step 1: Find email in Odoo
-  const result = await findAndCache(cfg, mid);
-  if (result.status === "found") {
-    await showResult("Email found in Odoo", result, cfg, true);
-    return mid;
-  }
-
-  // Step 2: Check predecessor(s) from In-Reply-To / References
-  const predecessorIds = extractPredecessorIds(decoded);
-  const predFound = await findPredecessor(cfg, predecessorIds);
-  if (predFound) {
-    await cacheParentFoundResult(mid, predFound.messageId);
-    enrichEntry(cfg, predFound.entry);
-    const url = getUrl(predFound.entry);
-    const btnIdx = await showDialog(
-      "Odoo Email Connector",
-      "Predecessor email found" +
-        (url ? " at " + url : "") +
-        ". Import this email?",
-      [{ title: "Import", value: 0 }],
-    );
-    if (btnIdx === 0) {
-      await uploadAndShowResult(cfg, false, "Email imported", decoded, mid);
-    }
-    return mid;
-  }
-
-  // Step 3: No predecessor found. The status bar sends the model (and
-  // team) of the "Add as ..." button clicked; otherwise ask in a dialog.
-  await cacheNotFoundResult(mid);
-
-  if (!choice?.model) choice = await askImportChoice(cfg);
-  if (!choice) return mid;
-
-  const model = resolveImportModel(choice, cfg);
-  const importedAs = "Email imported as " + getModelLabel(model);
-  if (model === MODEL_TICKET) {
-    const teamId = resolveTeamId(choice, cfg);
-    const customValues = teamId ? { team_id: teamId } : null;
-    await uploadAndShowResult(
-      cfg,
-      MODEL_TICKET,
-      importedAs,
-      decoded,
-      mid,
-      customValues,
-    );
-  } else if (model === MODEL_LEAD) {
-    await uploadAndShowResult(cfg, MODEL_LEAD, importedAs, decoded, mid);
-  } else {
-    await uploadAndShowResult(cfg, false, importedAs, decoded, mid);
-  }
-  return mid;
-}
-
-async function verifyMessageById(tbMessageId) {
-  const cfg = await get_config();
-  const msg = await messenger.messages.get(tbMessageId);
-  const mid = unifyMessageId(msg.headerMessageId);
-  if (!mid) return null;
-
-  const result = await findAndCache(cfg, mid);
-  console.debug("verifyMessageById: findMail result=" + JSON.stringify(result));
-  if (result.status === "found") {
-    return result;
-  }
-
-  const headers = await getHeaders(tbMessageId);
-  const predecessorIds = extractPredecessorIdsFromHeaders(headers);
-  const predFound = await findPredecessor(cfg, predecessorIds);
-  if (predFound) {
-    console.debug(
-      "verifyMessageById: predFound.messageId=" + predFound.messageId,
-    );
-    return await cacheParentFoundResult(mid, predFound.messageId);
-  }
-  console.debug("verifyMessageById: not found, caching as not_found");
-  return await cacheNotFoundResult(mid);
-}
-
-async function uploadAndShowResult(
-  cfg,
-  model,
-  prefix,
-  decoded,
-  messageId,
-  customValues = null,
-) {
-  // Opt-in (Options page): see rewriteDeliveredTo() for the reason.
-  const message = cfg.rewriteDeliveredTo
-    ? rewriteDeliveredTo(decoded)
-    : decoded;
-  const rawResult = await uploadMail(cfg, message, model, customValues);
-  console.debug("uploadAndShowResult: rawResult=" + JSON.stringify(rawResult));
-
-  if (rawResult) {
-    // message_process returned a thread_id — email was routed successfully.
-    let found = null;
-    if (messageId) {
-      try {
-        found = await findAndCache(cfg, messageId);
-      } catch (err) {
-        console.debug("uploadAndShowResult: findMail failed:", err);
-      }
-    }
-    if (found?.status === "found") {
-      await showResult(prefix, found, cfg, true);
-    } else {
-      // Odoo queued the mail but hasn't indexed it yet — cache with what we have
-      if (messageId) await cacheFoundResult(messageId, model, rawResult, null);
-      const r = {
-        status: "found",
-        model,
-        resId: rawResult,
-        odooMessageId: null,
-      };
-      await showResult(prefix, r, cfg, true);
-    }
-  } else if (rawResult === false) {
-    if (messageId) {
-      let found = null;
-      try {
-        found = await findAndCache(cfg, messageId);
-      } catch (err) {
-        console.debug("uploadAndShowResult: findMail failed:", err);
-      }
-      if (found?.status === "found") {
-        await showResult("Email already in Odoo (duplicate)", found, cfg, true);
-        return;
-      }
-      if (found !== null) await cacheNotFoundResult(messageId);
-    }
-    notify(
-      "Odoo",
-      "Email not imported: Odoo could not route this email to any model",
-    );
-  } else {
-    notify(
-      "Odoo",
-      "Email not imported: ignored by Odoo (loop detection or bounce)",
-    );
-  }
-}
-
-async function handleOdooImporter(info) {
+async function commit(token, title, op, reimportDeleted = false, requestedUrl = "", reattachDeleted = false, selectedAttachments, checkedAttachments, removeAttachments) {
+  if (busy) throw new Error("Another import is running. Wait for its result before continuing.");
+  busy = true;
+  let session, cfg, begun=false;
   try {
-    const message = info.selectedMessages?.messages?.[0];
-    if (!message) throw new Error("Select exactly one email");
-    await importMessageById(message.id);
-  } catch (err) {
-    await showDialog("Odoo – Error", err.message);
-  }
-}
-
-async function verifyMessages(tbMessageIds) {
-  const cfg = await get_config();
-  const entries = [];
-  for (const id of tbMessageIds) {
-    const m = await messenger.messages.get(id);
-    const mid = unifyMessageId(m.headerMessageId);
-    if (mid) entries.push({ tbId: id, mid });
-  }
-  if (entries.length === 0) return;
-
-  const found = await findMails(
-    cfg,
-    entries.map((e) => e.mid),
-  );
-  for (const e of entries) {
-    const r = found[e.mid];
-    if (r) {
-      await cacheFoundResult(e.mid, r.model, r.resId, r.odooMessageId);
+    session = reviewedSession(token);
+    if (session.completed) throw new Error("This import is complete. Open a new review before importing again.");
+    const saved = await reviewState.view(session);
+    const indices = attachmentIndices(selectedAttachments === undefined ? (saved.selectedAttachments ?? session.email.attachments.map((_,i) => i)) : selectedAttachments,session.email.attachments.length);
+    const files = session.email.attachments.filter((_,i) => indices.includes(i));
+    const email = {...session.email,attachments:files,html:omitExcludedInlineImages(session.email.html,session.email.attachments,files)};
+    cfg = await config();cfg.onRequestTiming=op.observe;
+    if (fingerprint(cfg) !== session.fingerprint) throw new Error("The settings changed after this review. Open Push to Odoo again.");
+    await permitted(cfg);
+    const input = {selectedAttachments:indices,checkedAttachments:checkedAttachments ?? indices,removeAttachments:removeAttachments === true};
+    let result;
+    if (session.mode === "existing") {
+      const selected=session.target;
+      if (!selected || String(requestedUrl).trim() !== session.targetUrl) throw new Error("Check the pasted record URL before attaching the email.");
+      const identity=await op.step("Rechecking your Odoo account...",() => currentIdentity(cfg));
+      if (accountScope(cfg,identity.uid) !== session.scope) throw new Error("The Odoo account changed. Open the review again.");
+      await reviewState.begin(session,input);begun=true;
+      result=await op.step("Attaching and verifying the email...",() => importer.attach(cfg,identity.uid,email,selected,{onProgress:op.report,reattachDeleted}));
     } else {
-      const headers = await getHeaders(e.tbId);
-      const predecessorIds = extractPredecessorIdsFromHeaders(headers);
-      const predFound = await findPredecessor(cfg, predecessorIds);
-      if (predFound) {
-        await cacheParentFoundResult(e.mid, predFound.messageId);
-      } else {
-        await cacheNotFoundResult(e.mid);
-      }
+      const destination=await op.step("Rechecking your Odoo account and CRM destination...",() => currentDestination(cfg));
+      if (accountScope(cfg,destination.uid) !== session.scope) throw new Error("The Odoo account changed. Open Push to Odoo again.");
+      await reviewState.begin(session,input);begun=true;
+      result=await op.step("Importing and verifying the opportunity...",() => importer.run(cfg,destination,email,{title,onProgress:op.report,reimportDeleted}));
     }
-  }
-}
-
-browser.menus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === MENU_ID_IMPORT) {
-    await handleOdooImporter(info);
-  } else if (info.menuItemId === MENU_ID_VERIFY) {
-    const messages = info.selectedMessages?.messages;
-    if (!messages?.length) return;
-    notify("Odoo", "Verifying " + messages.length + " messages…");
-    await verifyMessages(messages.map((m) => m.id));
-    if (tab?.id) {
+    // A submitted retry title may differ from the original record's name. Use
+    // its verified identifier rather than presenting that draft as its name.
+    const resultModel=result.model || (result.status === "complete" ? "crm.lead" : null);
+    const target=result.target || (resultModel && Number.isSafeInteger(result.resId) && result.resId>0 ? {model:resultModel,id:result.resId,kind:resultModel === "crm.lead" ? "Opportunity" : resultModel,name:`#${result.resId}`} : null);
+    const url=target ? recordUrl(cfg,target.model,target.id) : result.url || "";
+    let display={};
+    try {display=await reviewState.finish(session,{outcome:result.status === "existing" ? "Already imported" : "Imported",target,url});}
+    catch {display.reviewWarning="The import succeeded, but local history could not be updated.";}
+    if (session.mode !== "existing") session.completed=true;
+    const warnings = [display.reviewWarning].filter(Boolean);
+    if (target) {
+      try { await messageLinks.remember(cfg,session.destination.uid,email.messageId,target); }
+      catch { warnings.push("The import succeeded, but its local record link could not be saved."); }
       try {
-        const displayed = await messenger.messageDisplay.getDisplayedMessage(
-          tab.id,
-        );
-        if (displayed) {
-          const inSelection = messages.some(function (m) {
-            return m.id === displayed.id;
-          });
-          if (!inSelection) await verifyMessageById(displayed.id);
-        }
-      } catch (err) {
-        console.debug(
-          "right-click verify: error checking displayed message:",
-          err,
-        );
+        const marked = await messageIndicators.markMessage(session.thunderbirdMessageId,email.messageId);
+        if (marked === false) warnings.push("The import succeeded. Reopen the email to apply its Pushed to Odoo tag.");
       }
+      catch { warnings.push("The import succeeded, but Thunderbird could not apply the Pushed to Odoo tag. Reopen the email to retry."); }
+      try { await messageIndicators.refreshAll(); }
+      catch { warnings.push("Reopen the email to refresh its Open in Odoo button."); }
     }
-    notify("Odoo", "Verify complete for " + messages.length + " messages");
-  } else if (info.menuItemId === MENU_ID_SYNC) {
-    await syncFromOdoo();
-  }
-  if (tab?.id) {
-    browser.tabs
-      .sendMessage(tab.id, { action: "refreshOdooStatus" })
-      .catch(function () {});
-  }
-});
-
-async function getSenderTabMessageId(sender) {
-  if (!sender?.tab?.id) return null;
-  const message = await messenger.messageDisplay.getDisplayedMessage(
-    sender.tab.id,
-  );
-  return message?.id ?? null;
-}
-
-function ago(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d;
-}
-
-function calcSinceDate(maxAgeDays) {
-  return maxAgeDays > 0 ? ago(maxAgeDays) : null;
-}
-
-async function syncFromOdoo(forceFull = false) {
-  const cfg = await requireConfig();
-  if (!cfg) return { ok: false, error: "Addon not configured" };
-  const prefs = await browser.storage.local.get(["maxAgeDays", "syncLimit"]);
-  const maxAgeDays = prefs.maxAgeDays ?? 365;
-  const syncLimit = prefs.syncLimit ?? 10000;
-
-  let since;
-  if (forceFull) {
-    since = calcSinceDate(maxAgeDays);
-  } else {
-    const lastSync = await getLastSync();
-    if (lastSync) {
-      // set since to lastSync - 1 day.
-      since = new Date(lastSync);
-      since.setDate(since.getDate() - 1);
-    } else {
-      since = calcSinceDate(maxAgeDays);
-    }
-  }
-
-  let count = 0;
-  try {
-    const estimated = await countMailMessages(cfg, since);
-    const sinceLabel = since
-      ? "since " + since.toISOString().slice(0, 10)
-      : "all";
-    notify(
-      "Odoo",
-      "Syncing from Odoo (" + sinceLabel + "): " + estimated + " messages…",
-    );
-
-    const results = await searchMailMessages(cfg, since, syncLimit);
-    const entries = {};
-    for (const msg of results) {
-      if (!msg.message_id) continue;
-      entries[unifyMessageId(String(msg.message_id))] = {
-        status: "found",
-        model: msg.model || false,
-        resId: msg.res_id || false,
-        odooMessageId: msg.id || null,
-        parentMessageId: null,
-      };
-      count++;
-    }
-    await setCachedResults(entries);
-    const truncated = syncLimit !== 0 && results.length >= syncLimit;
-    if (!truncated) await setLastSync(new Date().toISOString());
-    const total = await getCacheSize();
-    let msg =
-      count + " messages retrieved from Odoo. Total cache size: " + total + ".";
-    if (truncated) msg += " (truncated, not all results fetched)";
-    notify("Odoo", msg);
-    return { ok: true, count, truncated };
+    if (warnings.length) display.reviewWarning=warnings.join("\n");
+    return {...result,...display};
   } catch (err) {
-    notify("Odoo " + EN_DASH + " Error", "Sync failed: " + err.message);
-    return errorResult(err);
-  }
-}
-
-async function handleGetOdooStatus(sender) {
-  try {
-    const msgId = await getSenderTabMessageId(sender);
-    if (!msgId) {
-      console.debug("getOdooStatus: no msgId");
-      return null;
+    if (session) {
+      try {
+        const keepLocked=begun && await unfinished(session);
+        const target=session.mode === "existing" ? session.target : null;
+        const url=target ? recordUrl(cfg || {url:new URL(JSON.parse(session.scope)[0]).origin},target.model,target.id) : err.recordUrl || "";
+        err.reviewState=begun ? await reviewState.finish(session,{keepLocked,outcome:"Needs review",target,url}) : await reviewState.view(session);
+      } catch { /* Keep the pre-write selection locked when storage outcome is unknown. */ }
     }
-    const m = await messenger.messages.get(msgId);
-    const mid = unifyMessageId(m.headerMessageId);
-    if (!mid) {
-      console.debug("getOdooStatus: no message_id in email");
-      return null;
-    }
-    console.debug("getOdooStatus: mid=" + mid);
-    let entry = await getCachedResult(mid);
-    if (!entry) {
-      const headers = await getHeaders(msgId);
-      const pids = extractPredecessorIdsFromHeaders(headers);
-      for (const pid of pids) {
-        const parentEntry = await getCachedResult(pid);
-        if (parentEntry?.status === "found") {
-          entry = await cacheParentFoundResult(mid, pid);
-          break;
-        }
-      }
-    }
-    if (!entry) {
-      console.debug("getOdooStatus: no entry found");
-      return null;
-    }
-    const cfg = await requireConfig();
-    if (!cfg) {
-      console.debug("getOdooStatus: not configured");
-      return null;
-    }
-    entry = await enrichFull(cfg, entry);
-    console.debug("getOdooStatus: returning " + JSON.stringify(entry));
-    return entry;
-  } catch (err) {
-    console.debug("getOdooStatus: error", err);
     throw err;
-  }
+  } finally {busy=false;}
 }
 
-async function handleVerifyMessage(msg, sender) {
-  const msgId = msg.messageId || (await getSenderTabMessageId(sender));
-  if (!msgId) return null;
-  const cfg = await requireConfig();
-  if (!cfg) return { ok: false, error: "Not configured" };
+export async function handleMessage(msg) {
+  const op = ["prepareImport", "importOpportunity", "checkRecordTarget", "getRecordSearchTypes", "searchRecordTargets"].includes(msg.action) ? operation(msg.requestId) : null;
   try {
-    const result = await verifyMessageById(msgId);
-    console.debug("verifyMessage: result=" + JSON.stringify(result));
-    if (result) {
-      await enrichFull(cfg, result);
-      console.debug("verifyMessage: enriched=" + JSON.stringify(result));
-      const url = getUrl(result);
-      if (url) result.urlCopied = await copyToClipboard(url);
+    if (msg.action === "getMessageLinks") return {ok:true,...await linkedMessage(msg.tabId)};
+    if (msg.action === "openMessageLink") {
+      if (!Number.isSafeInteger(msg.messageId) || msg.messageId < 1) throw new Error("Select an email in Thunderbird first.");
+      await openLinkedRecord(msg.tabId,msg.messageId,msg.model,msg.id);
+      return {ok:true};
     }
-    return result;
-  } catch (err) {
-    throw err;
-  }
-}
-
-async function handleAddMessage(msg, sender) {
-  const msgId = msg.messageId || (await getSenderTabMessageId(sender));
-  if (!msgId) return null;
-  const cfg = await requireConfig();
-  if (!cfg) return { ok: false, error: "Not configured" };
-  try {
-    const mid = await importMessageById(msgId, msg.choice);
-    if (!mid) return null;
-    const entry = await getCachedResult(mid);
-    if (!entry) return null;
-    await enrichFull(cfg, entry);
-    entry.success = entry.status === "found";
-    const url = getUrl(entry);
-    if (url && entry.success) entry.urlCopied = await copyToClipboard(url);
-    return entry;
-  } catch (err) {
-    await showDialog("Odoo – Error", err.message);
-    return errorResult(err);
-  }
-}
-
-async function handleCountOdooMessages(msg) {
-  const cfg = await requireConfig();
-  if (!cfg) return { ok: false, error: "Not configured" };
-  const maxAgeDays = msg.maxAgeDays ?? 365;
-  const since = calcSinceDate(maxAgeDays);
-  try {
-    const count = await countMailMessages(cfg, since);
-    return { ok: true, count };
-  } catch (err) {
-    return errorResult(err);
-  }
-}
-
-/**
- * Reads the Helpdesk teams. `available` is false when Helpdesk is not
- * installed in Odoo. Uses msg.config when given ("Test connection" checks
- * the settings before they are saved), otherwise the stored settings.
- */
-async function handleListHelpdeskTeams(msg) {
-  const cfg = msg.config || (await requireConfig());
-  if (!cfg) return { ok: false, error: "Not configured" };
-  try {
-    if (!(await isModelInstalled(cfg, "helpdesk.team")))
-      return { ok: true, available: false, teams: [] };
-    const teams = await listHelpdeskTeams(cfg);
-    return { ok: true, available: true, teams };
-  } catch (err) {
-    return errorResult(err);
-  }
-}
-
-browser.runtime.onMessage.addListener((msg, sender) => {
-  try {
-    switch (msg.action) {
-      case "testConnection":
-        return getConnectionInfo(msg.config).then((info) => ({
-          ok: true,
-          info,
-        }));
-
-      case "setup":
-        return setup().then(() => ({ ok: true }));
-
-      case "getOdooStatus":
-        return handleGetOdooStatus(sender);
-
-      case "verifyMessage":
-        return handleVerifyMessage(msg, sender);
-
-      case "addMessage":
-        return handleAddMessage(msg, sender);
-
-      case "countOdooMessages":
-        return handleCountOdooMessages(msg);
-
-      case "listHelpdeskTeams":
-        return handleListHelpdeskTeams(msg);
-
-      case "clearCache":
-        return clearAllCache().then(() => ({ ok: true }));
-
-      case "syncFromOdoo":
-        return syncFromOdoo();
-
-      case "getCacheInfo":
-        return Promise.all([getCacheSize(), getLastSync()]).then(
-          ([size, lastSync]) => ({ size, lastSync }),
-        );
+    if (msg.action === "testConnection") {
+      const cfg = validateConfig(msg.config, false);
+      await permitted(cfg);
+      return { ok: true, ...await connectionDetails(cfg) };
     }
-  } catch (err) {
-    return Promise.resolve(errorResult(err));
-  }
-});
-
-async function registerDisplayScript() {
-  const ns = browser.messageDisplayScripts || messenger.messageDisplayScripts;
-  if (!ns) {
-    console.debug(
-      "registerDisplayScript: messageDisplayScripts API not available",
-    );
-    return;
-  }
-  try {
-    await ns.register({
-      js: [
-        { file: "lib/importChoice.js" },
-        { file: "lib/domUtils.js" },
-        { file: "displayScript.js" },
-      ],
-    });
-    console.debug("registerDisplayScript: registered");
-  } catch (err) {
-    console.debug("registerDisplayScript: failed", err);
-  }
+    if (msg.action === "saveConfig") {
+      if (busy) throw new Error("Wait for the current import to finish before changing settings.");
+      const cfg = validateConfig(msg.config);
+      await permitted(cfg);
+      const details = await connectionDetails(cfg);
+      destinationFromDetails(cfg, details);
+      await browser.storage.local.set({ url: cfg.url, db: cfg.db, apikey: cfg.apikey,
+        crmTeamId: cfg.crmTeamId, crmStageId: cfg.crmStageId, connectionUid: details.uid, connectionUserName: details.userName });
+      sessions.clear();
+      return { ok: true };
+    }
+    if (msg.action === "prepareImport") {
+      if (!Number.isSafeInteger(msg.messageId) || msg.messageId < 1) throw new Error("No selected Thunderbird message.");
+      return { ok: true, ...await prepare(msg.messageId, op, msg.checkStatus === true, msg.mode === "existing" ? "existing" : "new"), diagnostic: op.diagnostic() };
+    }
+    if (msg.action === "saveAttachmentSelection") {
+      if (busy) throw new Error("Wait for the current import to finish before changing attachment choices.");
+      return {ok:true,...await reviewState.save(await localReviewSession(msg.token),msg)};
+    }
+    if (msg.action === "getImportHistory") return {ok:true,...await reviewState.view(await localReviewSession(msg.token))};
+    if (msg.action === "clearImportHistory") return {ok:true,...await reviewState.clearHistory(await localReviewSession(msg.token))};
+    if (msg.action === "getRecordSearchTypes") return {ok:true,...await discoverRecordSearch(msg.token,op),diagnostic:op.diagnostic()};
+    if (msg.action === "searchRecordTargets") return {ok:true,...await searchRecords(msg.token,msg.query,msg.model,op),diagnostic:op.diagnostic()};
+    if (msg.action === "checkRecordTarget") return {ok:true,...await checkRecordTarget(msg.token,msg.url,op),diagnostic:op.diagnostic()};
+    if (msg.action === "importOpportunity") return { ok: true, ...await commit(msg.token, String(msg.title || ""), op, msg.reimportDeleted === true, msg.targetUrl, msg.reattachDeleted === true, msg.selectedAttachments, msg.checkedAttachments, msg.removeAttachments), diagnostic: op.diagnostic() };
+    if (msg.action === "openSettings") { await browser.runtime.openOptionsPage(); return { ok: true }; }
+    return undefined;
+  } catch (err) { return { ...(err.reviewState || {}), ok: false, error: errorMessage(err), canReimportDeleted:err.canReimportDeleted === true, canReattachDeleted:err.canReattachDeleted === true, url: err.canReimportDeleted ? null : err.recordUrl || null,
+    uncertain: msg.action === "importOpportunity", ...(op ? { diagnostic: op.diagnostic() } : {}) }; }
 }
-
-await setup();
-await registerDisplayScript();
+browser.runtime.onMessage.addListener(handleMessage);

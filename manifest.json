@@ -1,23 +1,34 @@
 {
   "manifest_version": 2,
-  "name": "Odoo Email Connector",
-  "version": "0.7.0",
-  "description": "Links Thunderbird emails to Odoo objects. Status bar shows Odoo records, with verify/import/sync actions.",
+  "name": "Odooify (Test)",
+  "version": "0.2.6",
+  "homepage_url": "https://github.com/cancodr/thunderbird-odooify",
+  "description": "Local test build: add an incoming email as a new CRM opportunity or attach it to selected existing Odoo records.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "@thunderbird2odoo.bareos.joergsteffens",
-      "strict_min_version": "115.0"
+      "id": "odoo-mail-link@elkor.net",
+      "strict_min_version": "153.0"
     }
   },
   "permissions": [
     "menus",
     "messagesRead",
-    "messagesModify",
+    "messagesUpdate",
+    "messagesTags",
+    "messagesTagsList",
     "notifications",
-    "storage",
-    "clipboardWrite"
+    "storage"
   ],
   "optional_permissions": ["*://*/*"],
+  "message_display_action": {
+    "default_title": "Odooify",
+    "default_label": "Odooify",
+    "default_popup": "messageLinks.html",
+    "default_icon": {
+      "16": "icons/odooify-16.png",
+      "32": "icons/odooify-32.png"
+    }
+  },
   "background": {
     "scripts": ["background.js"],
     "type": "module"
@@ -27,10 +38,10 @@
     "open_in_tab": true
   },
   "icons": {
-    "16": "icons/odoo-16.png",
-    "32": "icons/odoo-32.png",
-    "48": "icons/odoo-48.png",
-    "96": "icons/odoo-96.png",
-    "128": "icons/odoo-128.png"
+    "16": "icons/odooify-16.png",
+    "32": "icons/odooify-32.png",
+    "48": "icons/odooify-48.png",
+    "96": "icons/odooify-96.png",
+    "128": "icons/odooify-128.png"
   }
 }

@@ -4,3 +4,25 @@ package-lock.json
 TODO.txt.background.js.kate-swp
 TODO.txt
 .TODO.txt.kate-swp
+
+# Local credentials, machine state, and editor artifacts are never source.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.aws/
+.codex/
+.agents/
+.vscode/
+.idea/
+.cache/
+coverage/
+__pycache__/

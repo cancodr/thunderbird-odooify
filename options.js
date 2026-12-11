@@ -1,405 +1,234 @@
-const { toTeamId } = globalThis.OdooImportChoice;
+// Elkor fork: CRM connection and opportunity settings, changed 2026-12-04.
+// Based on Odoo Email Connector by Joerg Steffens; GPL-2.0 (see LICENSE).
 
-// Status text colors for the options page.
-const OK_COLOR = "green";
-const ERROR_COLOR = "#c0392b";
+const ui = Object.fromEntries([
+  "settings", "url", "db", "apikey", "test", "testStatus", "save", "status",
+  "assignedUser", "crmTeamId", "crmStageId", "destinationNote",
+  "enableDebugging", "debuggingStatus", "saveHint",
+].map((id) => [id, document.getElementById(id)]));
 
-const urlInput = document.getElementById("url");
-const dbInput = document.getElementById("db");
-const apiKeyInput = document.getElementById("apikey");
-const testBtn = document.getElementById("test");
-const testStatus = document.getElementById("testStatus");
-const saveBtn = document.getElementById("save");
-const clearCacheBtn = document.getElementById("clearCache");
-const status = document.getElementById("status");
+let ready = false;
+let busy = false;
+let validation = null;
+let teams = [];
+let stages = [];
+let generation = 0;
+let restored = {};
+let restoredKey = null;
+let savingDebugging = false;
+let savedDebugging = false;
 
-const maxAgeInput = document.getElementById("maxAgeDays");
-const syncLimitInput = document.getElementById("syncLimit");
-const saveSyncBtn = document.getElementById("saveSync");
-const syncNowBtn = document.getElementById("syncNow");
-const countBtn = document.getElementById("countBtn");
-const countResult = document.getElementById("countResult");
-const cacheInfo = document.getElementById("cacheInfo");
-
-const helpdeskTeamIdInput = document.getElementById("helpdeskTeamId");
-const loadTeamsBtn = document.getElementById("loadTeams");
-const loadTeamsStatus = document.getElementById("loadTeamsStatus");
-const rewriteDeliveredToInput = document.getElementById("rewriteDeliveredTo");
-const saveTicketBtn = document.getElementById("saveTicket");
-const ticketStatus = document.getElementById("ticketStatus");
-const helpdeskNote = document.getElementById("helpdeskNote");
-
-const syncSettingsForm = document.getElementById("syncSettings");
-const syncFields = [
-  maxAgeInput,
-  syncLimitInput,
-  saveSyncBtn,
-  clearCacheBtn,
-  syncNowBtn,
-  countBtn,
-  syncSettingsForm,
-  helpdeskTeamIdInput,
-  loadTeamsBtn,
-  rewriteDeliveredToInput,
-  saveTicketBtn,
-];
-let syncEnabled = false;
-// Helpdesk counts as available once teams were loaded (see
-// lib/importChoice.js); until then its options are shown greyed out.
-let helpdeskAvailable = false;
-// Connection identity (URL, API key, database) the cached teams belong to.
-let savedConnectionHash = null;
-// Teams fetched by "Test connection" for a connection that is not saved yet,
-// staged until that connection is saved ({ hash, teams, teamId }).
-let pendingHelpdesk = null;
-
-function setSyncEnabled(enabled) {
-  syncEnabled = enabled;
-  syncFields.forEach((el) => {
-    if (el) el.disabled = !enabled;
-  });
-  applyHelpdeskAvailability();
+function positiveId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-function applyHelpdeskAvailability() {
-  helpdeskTeamIdInput.disabled = !syncEnabled || !helpdeskAvailable;
-  helpdeskNote.textContent = helpdeskAvailable
-    ? ""
-    : "Helpdesk is not available: no Helpdesk teams loaded from Odoo. " +
-      'Ticket import and the Helpdesk team stay disabled until "Load teams ' +
-      'from Odoo" finds Helpdesk teams.';
+function connectionConfig() {
+  const value = ui.url.value.trim();
+  if (!value || !ui.apikey.value.trim()) throw new Error("Odoo address and API key are required.");
+  let parsed;
+  try { parsed = new URL(value); }
+  catch { throw new Error("Enter a complete Odoo address, such as https://your-database.odoo.com."); }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
+    throw new Error("Use an HTTPS Odoo address. HTTP is allowed only for a local development server.");
+  }
+  if (parsed.username || parsed.password || !["", "/", "/odoo", "/odoo/"].includes(parsed.pathname)) {
+    throw new Error("Use the Odoo site's base address, without credentials or a record path.");
+  }
+  return { url: parsed.origin, db: ui.db.value.trim() || null, apikey: ui.apikey.value.trim() };
 }
 
-let lastValidHash = null;
-
-function getConfig() {
-  return {
-    url: urlInput.value.trim(),
-    apikey: apiKeyInput.value.trim(),
-    db: dbInput.value.trim() || null,
-  };
+function key(config) {
+  // In-memory comparison only. This value is never logged or persisted.
+  return JSON.stringify([config.url, config.db, config.apikey]);
 }
 
-function hash(cfg) {
-  return JSON.stringify(cfg);
+function currentKey() {
+  try { return key(connectionConfig()); } catch { return null; }
+}
+
+function selectionValid() {
+  const teamId = positiveId(ui.crmTeamId.value);
+  const stageId = positiveId(ui.crmStageId.value);
+  return teams.some((team) => team.id === teamId) &&
+    availableStages(teamId).some((stage) => stage.id === stageId);
+}
+
+function refreshControls() {
+  for (const name of ["url", "db", "apikey", "test"]) ui[name].disabled = !ready || busy;
+  const validated = validation && validation.key === currentKey();
+  ui.crmTeamId.disabled = busy || !validated || !teams.length;
+  ui.crmStageId.disabled = busy || !validated || !availableStages(positiveId(ui.crmTeamId.value)).length;
+  ui.save.disabled = busy || !validated || !selectionValid();
+  ui.saveHint.textContent = !ready ? "Loading settings..."
+    : busy ? "Please wait for the current request to finish."
+    : !validated ? "Click Test connection above to enable saving. Debugging changes save immediately."
+    : !selectionValid() ? "Choose an available sales team and initial stage to enable saving."
+    : "Connection checked. You can save your settings.";
+  ui.enableDebugging.disabled = !ready || savingDebugging;
+}
+
+function showMessage(element, text, failed = false) {
+  element.textContent = text;
+  element.className = failed ? "error" : "success";
+}
+
+function fillSelect(element, rows, wanted, emptyLabel) {
+  element.textContent = "";
+  if (!rows.length) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = emptyLabel;
+    element.appendChild(placeholder);
+    element.value = "";
+    return;
+  }
+  for (const row of rows) {
+    const option = document.createElement("option");
+    option.value = String(row.id);
+    option.textContent = row.name;
+    element.appendChild(option);
+  }
+  element.value = String(rows.some((row) => row.id === positiveId(wanted)) ? positiveId(wanted) : rows[0].id);
+}
+
+function availableStages(teamId) {
+  if (!teamId) return [];
+  return stages.filter((stage) => stage.team_ids.length === 0 || stage.team_ids.includes(teamId));
+}
+
+function fillStages(wanted = null) {
+  const available = availableStages(positiveId(ui.crmTeamId.value));
+  const initial = positiveId(wanted) || available.find((stage) => stage.name.toLowerCase() === "new")?.id;
+  fillSelect(ui.crmStageId, available, initial, "No available stage for this team");
+  ui.destinationNote.textContent = available.length
+    ? "Review the sales team and initial stage before saving. Each import will be assigned to the connected Odoo user."
+    : "No CRM stage is available for this team. Choose another team or review its stages in Odoo, then test again.";
+  refreshControls();
 }
 
 function invalidate() {
-  lastValidHash = null;
-  saveBtn.disabled = true;
-  testStatus.textContent = "";
-  setSyncEnabled(false);
+  generation += 1;
+  validation = null;
+  teams = [];
+  stages = [];
+  ui.testStatus.textContent = "";
+  ui.status.textContent = "";
+  ui.assignedUser.textContent = "Test the connection to identify your Odoo account.";
+  fillSelect(ui.crmTeamId, [], null, "Test the connection first");
+  fillSelect(ui.crmStageId, [], null, "Test the connection first");
+  refreshControls();
 }
+
+for (const name of ["url", "db", "apikey"]) ui[name].addEventListener("input", invalidate);
+ui.crmTeamId.addEventListener("change", () => { ui.status.textContent = ""; fillStages(); });
+ui.crmStageId.addEventListener("change", () => { ui.status.textContent = ""; refreshControls(); });
+ui.enableDebugging.addEventListener("change", async () => {
+  if (!ready || savingDebugging) return;
+  savingDebugging = true;
+  refreshControls();
+  try {
+    const enabled = ui.enableDebugging.checked === true;
+    await browser.storage.local.set({enableDebugging:enabled});
+    savedDebugging = enabled;
+    showMessage(ui.debuggingStatus, enabled ? "Debugging enabled for new push windows." : "Debugging disabled for new push windows.");
+  } catch (error) {
+    ui.enableDebugging.checked = savedDebugging;
+    showMessage(ui.debuggingStatus, "Could not save debugging preference: " + (error?.message || "unknown error"), true);
+  } finally { savingDebugging = false; refreshControls(); }
+});
+
+ui.test.addEventListener("click", async () => {
+  if (!ready || busy) return;
+  const previousTeam = ui.crmTeamId.value;
+  const previousStage = ui.crmStageId.value;
+  const previousKey = validation?.key;
+  invalidate();
+  const requestGeneration = generation;
+  busy = true;
+  refreshControls();
+  showMessage(ui.testStatus, "Connecting to Odoo...");
+  try {
+    const config = connectionConfig();
+    const testedKey = key(config);
+    ui.url.value = config.url;
+    // Request only this origin, directly from the user's button click.
+    const granted = await browser.permissions.request({ origins: [config.url + "/*"] });
+    if (!granted) throw new Error("Allow access to this Odoo site to test the connection.");
+    const result = await browser.runtime.sendMessage({ action: "testConnection", config });
+    if (!result?.ok) throw new Error(result?.error || "Odoo did not return a connection result.");
+    if (!positiveId(result.uid) || typeof result.userName !== "string" || !result.userName.trim() ||
+        !Array.isArray(result.teams) || !Array.isArray(result.stages)) {
+      throw new Error("Odoo returned incomplete account or CRM information.");
+    }
+    if (requestGeneration !== generation || currentKey() !== testedKey) {
+      throw new Error("The connection settings changed. Test the connection again.");
+    }
+    teams = result.teams.filter((row) => positiveId(row.id) && typeof row.name === "string")
+      .map((row) => ({ ...row, id: positiveId(row.id) }));
+    stages = result.stages.filter((row) => positiveId(row.id) && typeof row.name === "string" && Array.isArray(row.team_ids))
+      .map((row) => ({ ...row, id: positiveId(row.id), team_ids: row.team_ids.map(positiveId).filter(Boolean) }));
+    if (!teams.length) throw new Error("No CRM sales teams are available to this account.");
+    validation = { key: testedKey, uid: positiveId(result.uid), userName: result.userName };
+    const sameConnection = testedKey === restoredKey;
+    const wantedTeam = previousKey === testedKey ? previousTeam : sameConnection ? restored.crmTeamId : teams.find((team) => team.recommended)?.id;
+    const wantedStage = previousKey === testedKey ? previousStage : sameConnection ? restored.crmStageId : null;
+    fillSelect(ui.crmTeamId, teams, wantedTeam, "No CRM sales teams available");
+    fillStages(wantedStage);
+    ui.assignedUser.textContent = "Assigned to: " + result.userName;
+    showMessage(ui.testStatus, "Connected as " + result.userName + ".");
+  } catch (error) {
+    validation = null;
+    showMessage(ui.testStatus, error?.message || "The connection could not be tested.", true);
+  } finally {
+    busy = false;
+    refreshControls();
+  }
+});
+
+ui.settings.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!ready || busy) return;
+  try {
+    const config = connectionConfig();
+    if (!validation || validation.key !== key(config)) throw new Error("Test the current connection before saving.");
+    if (!selectionValid()) throw new Error("Select an available sales team and initial stage.");
+    busy = true;
+    refreshControls();
+    showMessage(ui.status, "Saving settings...");
+    const savedConfig = { ...config, crmTeamId: positiveId(ui.crmTeamId.value), crmStageId: positiveId(ui.crmStageId.value) };
+    const result = await browser.runtime.sendMessage({ action: "saveConfig", config: savedConfig });
+    if (!result?.ok) throw new Error(result?.error || "Settings could not be saved.");
+    restored = savedConfig;
+    restoredKey = key(savedConfig);
+    showMessage(ui.status, "Settings saved. You can now add a selected email to CRM.");
+  } catch (error) {
+    showMessage(ui.status, error?.message || "Settings could not be saved.", true);
+  } finally {
+    busy = false;
+    refreshControls();
+  }
+});
 
 (async () => {
-  const stored = await browser.storage.local.get([
-    "url",
-    "db",
-    "apikey",
-    "maxAgeDays",
-    "syncLimit",
-    "helpdeskTeamId",
-    "helpdeskTeams",
-    "rewriteDeliveredTo",
-  ]);
-  if (stored.url) urlInput.value = stored.url;
-  if (stored.db) dbInput.value = stored.db;
-  if (stored.apikey) apiKeyInput.value = stored.apikey;
-  if (stored.maxAgeDays !== undefined) maxAgeInput.value = stored.maxAgeDays;
-  if (stored.syncLimit !== undefined) syncLimitInput.value = stored.syncLimit;
-  rewriteDeliveredToInput.checked = stored.rewriteDeliveredTo === true;
-  // Show the cached teams (and the saved team) right away, so saving before
-  // the teams are (re)loaded from Odoo keeps the saved team.
-  const cachedTeams = Array.isArray(stored.helpdeskTeams)
-    ? stored.helpdeskTeams
-    : [];
-  fillTeamSelect(cachedTeams, stored.helpdeskTeamId);
-  helpdeskAvailable = cachedTeams.length > 0;
-  savedConnectionHash = hash({
-    url: stored.url || "",
-    apikey: stored.apikey || "",
-    db: stored.db || null,
-  });
-  invalidate();
-  if (stored.url && stored.apikey) setSyncEnabled(true);
-  refreshCacheInfo();
-})();
-
-browser.storage.onChanged.addListener((changes, area) => {
-  if (
-    area === "local" &&
-    ("odooMailCache" in changes || "lastOdooSync" in changes)
-  ) {
-    refreshCacheInfo();
-  }
-});
-
-[urlInput, dbInput, apiKeyInput].forEach((el) =>
-  el.addEventListener("input", invalidate),
-);
-
-testBtn.addEventListener("click", async () => {
-  const cfg = getConfig();
-
-  if (!cfg.url || !cfg.apikey) {
-    testStatus.textContent = "URL and API key are required";
-    testStatus.style.color = ERROR_COLOR;
-    return;
-  }
-
-  const granted = await browser.permissions.request({
-    origins: ["*://*/*"],
-  });
-  if (!granted) {
-    testStatus.textContent = "Host permission is required";
-    testStatus.style.color = ERROR_COLOR;
-    return;
-  }
-  console.debug("testConnection: host permission granted");
-
-  testStatus.textContent = "Testing…";
-  testStatus.style.color = "";
-  saveBtn.disabled = true;
-
   try {
-    const result = await browser.runtime.sendMessage({
-      action: "testConnection",
-      config: cfg,
-    });
-
-    if (result?.ok) {
-      lastValidHash = hash(cfg);
-      saveBtn.disabled = false;
-      const info = result.info;
-      let text = "OK";
-      if (info?.userInfo) {
-        const u = info.userInfo;
-        text += " as " + (u.login || "") + (u.name ? " (" + u.name + ")" : "");
-      }
-      testStatus.textContent = text;
-      testStatus.style.color = OK_COLOR;
-      // Also check whether Helpdesk is installed, so its options are only
-      // selectable where they make sense.
-      loadTeams(cfg);
-    } else {
-      testStatus.textContent = "Failed: " + (result?.error || "unknown error");
-      testStatus.style.color = ERROR_COLOR;
+    restored = await browser.storage.local.get([
+      "url", "db", "apikey", "crmTeamId", "crmStageId", "connectionUid", "connectionUserName", "enableDebugging",
+    ]);
+    ui.url.value = restored.url || "";
+    ui.db.value = restored.db || "";
+    ui.apikey.value = restored.apikey || "";
+    savedDebugging = restored.enableDebugging === true;
+    ui.enableDebugging.checked = savedDebugging;
+    restoredKey = currentKey();
+    if (restored.connectionUserName) {
+      ui.assignedUser.textContent = "Saved account: " + restored.connectionUserName + ". Test the connection to confirm.";
     }
-  } catch (err) {
-    // sendMessage rejects when the background throws (e.g. an unreachable
-    // URL); without this the status would stay at "Testing…".
-    testStatus.textContent = "Failed: " + (err?.message || err);
-    testStatus.style.color = ERROR_COLOR;
-  }
-});
-
-clearCacheBtn.addEventListener("click", async () => {
-  const result = await browser.runtime.sendMessage({ action: "clearCache" });
-  status.textContent = result?.ok
-    ? "Odoo cache cleared"
-    : "Failed to clear cache";
-  refreshCacheInfo();
-});
-
-/**
- * Fills the "Default Helpdesk Team" select. A selected team that is not in
- * the list (teams not loaded yet, or removed in Odoo) is kept as an extra
- * option, so saving the form never drops it silently.
- */
-function fillTeamSelect(teams, selected) {
-  const wanted =
-    selected !== undefined && selected !== null && selected !== ""
-      ? String(selected)
-      : "";
-  helpdeskTeamIdInput.innerHTML = "";
-  const noneOpt = document.createElement("option");
-  noneOpt.value = "";
-  noneOpt.textContent = "— not set —";
-  helpdeskTeamIdInput.appendChild(noneOpt);
-  for (const team of teams) {
-    const opt = document.createElement("option");
-    opt.value = String(team.id);
-    opt.textContent = team.name;
-    helpdeskTeamIdInput.appendChild(opt);
-  }
-  if (wanted && !teams.some((t) => String(t.id) === wanted)) {
-    const opt = document.createElement("option");
-    opt.value = wanted;
-    opt.textContent = "Team #" + wanted + " (not in the loaded teams)";
-    helpdeskTeamIdInput.appendChild(opt);
-  }
-  helpdeskTeamIdInput.value = wanted;
-}
-
-/**
- * Reads the Helpdesk teams from Odoo and caches them. `config` is passed by
- * "Test connection" to check settings that are not saved yet.
- */
-async function loadTeams(config) {
-  const wanted = helpdeskTeamIdInput.value;
-  loadTeamsStatus.textContent = "Loading…";
-  loadTeamsStatus.style.color = "";
-  loadTeamsBtn.disabled = true;
-  try {
-    const msg = { action: "listHelpdeskTeams" };
-    if (config) msg.config = config;
-    const result = await browser.runtime.sendMessage(msg);
-    if (!result?.ok) throw new Error(result?.error || "unknown error");
-    fillTeamSelect(result.teams, wanted);
-    const testedHash = config ? hash(config) : savedConnectionHash;
-    if (config && testedHash !== savedConnectionHash) {
-      // "Test connection" for a connection that is not saved yet: stage the
-      // teams, so imports keep using the saved connection's teams until this
-      // one is saved (one connection's teams never leak into another).
-      pendingHelpdesk = {
-        hash: testedHash,
-        teams: result.teams,
-        teamId:
-          pendingHelpdesk?.hash === testedHash
-            ? pendingHelpdesk.teamId
-            : undefined,
-      };
-    } else {
-      // Teams for the saved connection ("Load teams from Odoo", or a Test
-      // connection of the saved settings). Cached so the import dialog and
-      // the status bar "Add" control can offer the teams without calling
-      // Odoo on every click. An empty list (Helpdesk not installed) disables
-      // the Ticket import. Only write when the list changed, so a repeated
-      // "Test connection" does not churn storage.onChanged (which re-renders
-      // the status bar).
-      const stored = await browser.storage.local.get("helpdeskTeams");
-      if (
-        JSON.stringify(stored.helpdeskTeams) !== JSON.stringify(result.teams)
-      ) {
-        await browser.storage.local.set({ helpdeskTeams: result.teams });
-      }
-    }
-    helpdeskAvailable = result.teams.length > 0;
-    applyHelpdeskAvailability();
-    if (result.available === false) {
-      loadTeamsStatus.textContent = "Helpdesk is not installed in Odoo";
-      loadTeamsStatus.style.color = "";
-    } else {
-      loadTeamsStatus.textContent =
-        result.teams.length + (result.teams.length === 1 ? " team" : " teams");
-      loadTeamsStatus.style.color = OK_COLOR;
-    }
-  } catch (err) {
-    loadTeamsStatus.textContent = "Failed: " + err.message;
-    loadTeamsStatus.style.color = ERROR_COLOR;
+  } catch (error) {
+    showMessage(ui.status, "Could not load saved settings: " + (error?.message || "unknown error"), true);
   } finally {
-    loadTeamsBtn.disabled = !syncEnabled;
+    ready = true;
+    refreshControls();
   }
-}
-
-loadTeamsBtn.addEventListener("click", () => loadTeams());
-
-saveTicketBtn.addEventListener("click", async () => {
-  try {
-    const teamId = toTeamId(helpdeskTeamIdInput.value);
-    const toRemove = [];
-    const toSet = { rewriteDeliveredTo: rewriteDeliveredToInput.checked };
-    if (teamId === null) toRemove.push("helpdeskTeamId");
-    else toSet.helpdeskTeamId = teamId;
-    if (toRemove.length) await browser.storage.local.remove(toRemove);
-    await browser.storage.local.set(toSet);
-    ticketStatus.textContent = "Saved";
-    ticketStatus.style.color = OK_COLOR;
-  } catch (err) {
-    ticketStatus.textContent = "Failed: " + err.message;
-    ticketStatus.style.color = ERROR_COLOR;
-  }
-});
-
-document.getElementById("settings").addEventListener("submit", async (e) => {
-  e.preventDefault();
-
-  const cfg = getConfig();
-  if (hash(cfg) !== lastValidHash) {
-    status.textContent = "Please test before saving";
-    return;
-  }
-
-  const nextHash = hash(cfg);
-  await browser.storage.local.set(cfg);
-
-  if (nextHash !== savedConnectionHash) {
-    // The connection changed: the cached teams belonged to the old one. Use
-    // the teams staged for this connection by "Test connection", if any, and
-    // drop them otherwise (they would point at teams of another server).
-    const pending = pendingHelpdesk?.hash === nextHash ? pendingHelpdesk : null;
-    const toSet = {};
-    const toRemove = [];
-    if (pending) {
-      toSet.helpdeskTeams = pending.teams;
-      if (pending.teamId != null) toSet.helpdeskTeamId = pending.teamId;
-      else toRemove.push("helpdeskTeamId");
-    } else {
-      toRemove.push("helpdeskTeams", "helpdeskTeamId");
-    }
-    if (toRemove.length) await browser.storage.local.remove(toRemove);
-    if (Object.keys(toSet).length) await browser.storage.local.set(toSet);
-    savedConnectionHash = nextHash;
-    fillTeamSelect(pending ? pending.teams : [], pending?.teamId ?? "");
-    helpdeskAvailable = !!pending && pending.teams.length > 0;
-    applyHelpdeskAvailability();
-  }
-  pendingHelpdesk = null;
-
-  const result = await browser.runtime.sendMessage({
-    action: "setup",
-  });
-
-  if (result?.ok) {
-    status.textContent = "Settings saved";
-    setSyncEnabled(true);
-  } else {
-    status.textContent =
-      "Saved, but setup failed: " + (result?.error || "unknown error");
-  }
-});
-
-saveSyncBtn.addEventListener("click", async () => {
-  const raw = parseInt(maxAgeInput.value, 10);
-  const maxAgeDays = Number.isNaN(raw) ? 365 : Math.max(0, raw);
-  const rawLimit = parseInt(syncLimitInput.value, 10);
-  const syncLimit = Number.isNaN(rawLimit) ? 0 : Math.max(0, rawLimit);
-  await browser.storage.local.set({ maxAgeDays, syncLimit });
-  status.textContent = "Sync settings saved";
-  refreshCacheInfo();
-});
-
-countBtn.addEventListener("click", async () => {
-  countBtn.disabled = true;
-  countResult.textContent = "Counting…";
-  const raw = parseInt(maxAgeInput.value, 10);
-  const maxAgeDays = Number.isNaN(raw) ? 365 : Math.max(0, raw);
-  const result = await browser.runtime.sendMessage({
-    action: "countOdooMessages",
-    maxAgeDays,
-  });
-  countResult.textContent = result?.ok
-    ? result.count + " messages"
-    : "Error: " + (result?.error || "unknown");
-  countBtn.disabled = false;
-});
-
-syncNowBtn.addEventListener("click", async () => {
-  syncNowBtn.disabled = true;
-  status.textContent = "Syncing…";
-  const result = await browser.runtime.sendMessage({ action: "syncFromOdoo" });
-  status.textContent = result?.ok ? "Sync complete" : "Sync failed";
-  syncNowBtn.disabled = false;
-  refreshCacheInfo();
-});
-
-async function refreshCacheInfo() {
-  const info = await browser.runtime.sendMessage({ action: "getCacheInfo" });
-  if (!info) return;
-  let text = "Cached entries: " + info.size;
-  if (info.lastSync) {
-    const d = new Date(info.lastSync);
-    text += " | Last sync: " + d.toLocaleString();
-  }
-  cacheInfo.textContent = text;
-}
+})();

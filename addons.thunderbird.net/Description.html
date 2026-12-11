@@ -1,133 +1,21 @@
-<strong>Odoo Email Connector</strong> is a Thunderbird add-on that links emails to objects in
-the ERP software <a href="https://www.odoo.com">Odoo</a>.
-An <strong>email status card</strong> appears above each message, showing
-whether it is already known in Odoo with direct links to the corresponding
-record.
-
-
-<b>Requirements</b>
-
+<!-- Odooify listing, replaced December 11, 2026. GPL-2.0; see LICENSE. -->
+<p><strong>Odooify</strong> brings a selected Thunderbird email into your Odoo workflow. Create a new CRM opportunity or deliberately attach the email to an existing record, with a destination preview and a choice of attachments.</p>
+<p><strong>Current repository version 0.2.6 is a local test build. This is proposed listing text for a validated public release.</strong></p>
+<h3>Features</h3>
 <ul>
-  <li>Odoo version 19 or newer</li>
-  <li>
-    Optional Odoo extension:
-    <ul>
-      <li>
-        <a href="https://apps.odoo.com/apps/modules/19.0/mail_manual_routing"
-          >mail_manual_routing</a
-        >
-        improves handling of new or unrelated emails that might otherwise not be
-        visible in Odoo. Without this extension, emails imported as
-        <em>Generic</em> may not appear. Imported as
-        <em>Opportunity (CRM Lead)</em> they work in standard Odoo installations.
-      </li>
-    </ul>
-  </li>
+<li>Review the original sender, reply contact, date, opportunity owner, sales team and initial stage before importing.</li>
+<li>Attach an email to a checked Odoo record using a name/reference search, a pasted internal Odoo URL, or a recent destination.</li>
+<li>Choose attachments individually, exclude inline images, or remember a preference to remove attachments from imports.</li>
+<li>Keep local import history and reconcile interrupted imports without automatically repeating an uncertain write.</li>
+<li>Mark successful imports with a purple Pushed to Odoo tag and open saved record links from the message toolbar.</li>
 </ul>
-
-
-<b>Setup</b>
-
-<ul>
-  <li>
-    Odoo:
-    <ul>
-      <li>
-        Create an API key:
-        <em>User → My Preferences → Security → API Keys → Add API Key</em>
-      </li>
-    </ul>
-  </li>
-  <li>
-    Thunderbird:
-    <ul>
-      <li>Install the add-on <strong>Odoo Email Connector</strong></li>
-      <li>
-        Open the add-on settings and configure:
-        <ul>
-          <li>Odoo server URL</li>
-          <li>API key</li>
-          <li>Odoo database name (usually not required)</li>
-        </ul>
-      </li>
-      <li>
-        Test the connection. You will be prompted to grant host permission to
-        access your Odoo server, then save the settings
-      </li>
-    </ul>
-  </li>
-</ul>
-
-
-<b>Usage</b>
-
-The add-on never contacts the Odoo server automatically.
-Server requests are only made when explicitly triggered by the user:
-clicking <em>Verify</em> or <em>Add</em> in the status bar,
-or selecting <em>Verify</em>, <em>Import this email</em> or
-<em>Sync from Odoo</em> from the right-click menu.
-
-<ul>
-  <li>
-    <strong>Email status bar</strong> — When viewing an email, a status bar
-    may appear at the top of the message pane. It only displays information
-    from the local cache — viewing an email never triggers an Odoo server
-    request. If nothing is cached for the current email, the status bar is
-    not shown, keeping performance impact minimal for non-Odoo emails.
-    Click the Odoo links to open the record.
-    <ul>
-      <li>
-        Status
-        <ul>
-          <li><strong>found</strong> — Email found in Odoo.</li>
-          <li>
-            <strong>parent found</strong> — This email is not found in Odoo, but its
-            predecessor (from In-Reply-To / References headers) is.
-          </li>
-          <li>
-            <strong>not found</strong> — Neither this email nor its predecessor is
-            found in Odoo.
-          </li>
-        </ul>
-      </li>
-      <li>
-        Actions
-        <ul>
-          <li>
-            <strong>Verify</strong> — Click the <em>Verify</em> button in the status
-            card to check if the current email exists in Odoo.
-          </li>
-          <li>
-            <strong>Add</strong> — Click the <em>Add</em> button to upload this
-            email to Odoo.
-          </li>
-        </ul>
-      </li>
-    </ul>
-  </li>
-  <li>
-    <strong>Odoo Email Connector</strong> — Select a message or multiple
-    messages and right-click and select the
-    <em>Odoo Email Connector</em> sub-menu.
-    <ul>
-      <li>
-        <strong>Import</strong> — Upload this email to Odoo. A popup appears to
-        ask additional questions.
-      </li>
-      <li>
-        <strong>Verify</strong> — Updates the Odoo status of one or multiple
-        emails. This will query the Odoo server to check if these messages are
-        stored in Odoo.
-      </li>
-      <li>
-        <strong>Sync from Odoo</strong> — Batch-cache the Odoo status of recent
-        emails, making the status card show results instantly without individual
-        lookups.
-      </li>
-    </ul>
-  </li>
-</ul>
-
-<b>Note</b>
-
-Before 0.6.0 the name of the add-on has been <em>Odoo Email Connector</em>. It has been renamed to reflect the fact, that it now connects emails between Thunderbird and Odoo.
+<h3>Requirements and scope</h3>
+<p>Thunderbird 153 or later and an Odoo 19 server with External JSON-2 API access enabled for your account. Development targets Thunderbird 153 ESR on Windows and Odoo Online/SaaS 19.3; other environments require validation. Your Odoo account needs the appropriate model and record permissions. Odoo's own subscription/API-access requirements apply.</p>
+<p>CRM opportunities are assigned to the connected Odoo user. Existing-record support includes accessible persistent records with chatter, such as sales, purchases, accounting, inventory, contacts, projects, tasks and compatible custom models. Availability depends on installed Odoo apps and account permissions.</p>
+<p>Imports are deliberate, one email at a time. There is no automatic mailbox sync, Helpdesk ticket creation, or sending mail from Thunderbird. The imported body is a readable representation, rather than a full original MIME archive. Selected attachments are limited to 25 MiB in total. Concurrent imports from separate Thunderbird profiles can create duplicate copies. Server-specific automations may run when a message is posted.</p>
+<h3>Data and privacy</h3>
+<p>The add-on reads a selected email to prepare the review and sends its content, metadata and chosen attachments directly to the Odoo server you configure only when you commit an import. Connection tests, destination checks, searches and status checks also contact that server. It stores the API key, configuration, original Message-ID/account mappings, import state, selections, content fingerprints, recent destinations and record links locally in Thunderbird. Display history includes email subjects. It does not store local copies of email bodies or attachment payloads and has no developer telemetry or analytics.</p>
+<p>Viewing an email uses local saved links without contacting Odoo and may restore its successful-import tag. Normal updates retain local settings/history. Uninstalling removes extension storage; existing Odoo records and Thunderbird tags may remain. See the full privacy policy in the listing.</p>
+<h3>Attribution</h3>
+<p>Odooify is an independent GNU GPL version 2 fork of <a href="https://github.com/joergsteffens/thunderbird2odoo">Odoo Email Connector / thunderbird2odoo</a> v0.7.0 by Joerg Steffens and upstream contributors. Its workflow, interface, attachments and recovery behavior have been substantially changed. It is not an upstream release and is not endorsed by the upstream project, Odoo or Thunderbird.</p>
+<p><a href="https://github.com/cancodr/thunderbird-odooify">Source, build instructions and support</a></p>

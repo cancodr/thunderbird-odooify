@@ -1,0 +1,38 @@
+Odooify 0.2.6, local test build
+Fork modifications made December 4-11, 2026.
+
+Derived from Odoo Email Connector / thunderbird2odoo v0.7.0
+by Joerg Steffens and upstream contributors.
+Upstream: https://github.com/joergsteffens/thunderbird2odoo
+Baseline commit: 775902ebc03a346d1cc2d51bbede22411dd703c3
+
+Distributed under the GNU General Public License, version 2.
+See the included LICENSE for the full terms and warranty disclaimer.
+Preserve upstream attribution and applicable notices when redistributing.
+
+This is an independent fork, formerly named Elkor Odoo Mail Link.
+It is not an upstream release, and no upstream endorsement is implied.
+Odoo and Thunderbird names identify integration targets; no affiliation
+with or endorsement by those projects is implied.
+
+Modified upstream files include background.js, options.html, options.js,
+lib/odooClient.js, manifest.json, package.json, README.md, CHANGELOG.md,
+and Makefile. The background/options workflow was substantially replaced.
+New modules implement explicit CRM opportunity creation and checked-record
+posting, MIME/attachment preparation, retry reconciliation, request pacing,
+record validation/search, attachment review, local history, and message links
+and tags. New UI, tests, build scripts, and documentation were also added.
+
+The original upstream README is preserved as README.upstream.md.
+Legacy upstream modules, artwork, and historical tests remain in source for
+provenance. The installed runtime is explicitly selected by scripts/build.mjs;
+it excludes obsolete upstream upload, predecessor, cache, and display modules.
+
+The new envelope/arrow/ring Odooify icon was generated using OpenAI's built-in
+image generation tool in December 2026. The master image is
+artwork/odooify-push-original.png; packaged exports are icons/odooify-*.png.
+It is separate from the upstream connector's retained artwork.
+
+See ATTRIBUTIONS.md for source and artwork details, README.md for behavior
+and limitations, CHANGELOG.md for development changes, and PRIVACY.md for
+data handling. The corresponding source archive includes the build scripts.

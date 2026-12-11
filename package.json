@@ -1,12 +1,20 @@
 {
-  "name": "odoo-email-connector",
-  "version": "0.7.0",
-  "description": "Thunderbird MailExtension to import emails into Odoo (>=19)",
+  "name": "odooify",
+  "version": "0.2.6",
+  "description": "Odooify local test add-on for Thunderbird 153 ESR and Odoo 19.3",
+  "license": "GPL-2.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cancodr/thunderbird-odooify.git"
+  },
+  "homepage": "https://github.com/cancodr/thunderbird-odooify",
+  "bugs": "https://github.com/cancodr/thunderbird-odooify/issues",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "check": "make check-js",
+    "test": "node scripts/check.mjs",
+    "check": "node scripts/check.mjs",
+    "build": "node scripts/build.mjs",
     "format": "prettier --write \"**/*.js\" \"**/*.html\" \"**/*.json\" \"!dist/**\" \"!node_modules/**\"",
     "format:check": "prettier --check \"**/*.js\" \"**/*.html\" \"**/*.json\" \"!dist/**\" \"!node_modules/**\""
   },

@@ -1,0 +1,127 @@
+<!doctype html>
+<!-- Odooify, added 2026-12-04; compact layout/progress updated 2026-12-07. GPL-2.0; see LICENSE. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Push to Odoo | Odooify</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.4 system-ui; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { height: 100%; }
+    body { display: flex; flex-direction: column; width: 100%; max-width: 680px; height: 100vh; height: 100dvh; margin: 0 auto; overflow: hidden; }
+    main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 18px 12px; scrollbar-gutter: stable; }
+    h1 { font-size: 22px; line-height: 1.2; margin: 0 0 3px; }
+    .muted { color: light-dark(#59616d, #b6bec9); }
+    .intro { font-size: 13px; margin: 0 0 12px; }
+    label { display: block; font-weight: 600; font-size: 13px; }
+    input { width: 100%; font: inherit; padding: 7px 9px; margin: 4px 0 8px; }
+    dl { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 12px; margin: 10px 0; }
+    dt { color: light-dark(#59616d, #b6bec9); font-size: 13px; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    #status { min-height: calc(2.8em + 20px); margin: 0 0 12px; padding: 10px; background: light-dark(#edf3f5, #26363d); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #status.error { background: light-dark(#fff0ec, #482b26); }
+    #thread { margin: 8px 0 12px; font-size: 12px; }
+    select { width:100%;font:inherit;padding:7px 9px;margin:4px 0 10px; }
+    #targetSection { padding:10px;border:1px solid light-dark(#d6dfe3,#506068);border-radius:5px;margin-bottom:12px; }
+    #targetPreview { margin-bottom:0; }
+    .record-query { display:flex;gap:8px;align-items:baseline; }
+    .record-query input { flex:1;min-width:0; }
+    #searchStatus { font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 8px; }
+    #searchStatus.error { color:light-dark(#a32c19,#ffb4a3); }
+    #searchResults { list-style:none;padding:0;margin:0 0 10px;max-height:190px;overflow-y:auto; }
+    #searchResults button { width:100%;text-align:left;overflow-wrap:anywhere;padding:7px 9px; }
+    #recordLink { margin-top:8px;font-size:13px; }
+    #recordLink summary { cursor:pointer;margin-bottom:6px; }
+    #attachmentsSection { margin-top: 12px; }
+    #attachmentsSection h2 { font-size: 14px; margin: 0; }
+    input[type="checkbox"] { width: auto; margin: 0 7px 0 0; padding: 0; }
+    .attachment-choice { display: flex; align-items: baseline; font-weight: 400; overflow-wrap: anywhere; }
+    #files { list-style: none; padding-left: 0; }
+    .attachment-tools { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+    .attachment-tools button, #clearHistory { padding: 4px 8px; font-size: 12px; }
+    #attachmentSummary { margin: 6px 0; font-weight: 600; font-size: 13px; }
+    #attachmentNotice, #selectionNotice { margin: 5px 0; font-size: 12px; }
+    #attachmentNotice { color: light-dark(#78520a, #f1cc80); }
+    #historySection { margin-top: 16px; padding-top: 10px; border-top: 1px solid light-dark(#d6dfe3, #506068); }
+    #historySection summary { cursor: pointer; font-weight: 600; }
+    #historyList { list-style: none; padding: 0; font-size: 12px; }
+    #historyList li { padding: 8px 0; border-bottom: 1px solid light-dark(#e3e8ec, #45505a); }
+    #historyList strong, #historyList time { display: block; }
+    #historyEmpty { font-size: 12px; }
+    ul { padding-left: 20px; margin: 5px 0 0; overflow-wrap: anywhere; }
+    li + li { margin-top: 3px; }
+    button { font: inherit; padding: 8px 11px; cursor: pointer; border-radius: 5px; border: 1px solid #7a858d; }
+    #add { background: #126b60; color: white; border-color: #126b60; }
+    .actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; flex-wrap: wrap; padding: 11px 18px; border-top: 1px solid light-dark(#d6dfe3, #506068); }
+    a { color: light-dark(#075b9d, #8ac8ff); }
+    #open { display: none; font-weight: 600; overflow-wrap: anywhere; }
+    button:disabled { opacity: .55; cursor: default; }
+    #debugTabs { display: flex; gap: 6px; margin: 0 0 12px; border-bottom: 1px solid light-dark(#d6dfe3, #506068); padding-bottom: 8px; }
+    #debugTabs button[aria-selected="true"] { border-color: #126b60; font-weight: 600; }
+    #diagnostics { margin: 0; font-size: 12px; }
+    #timingDetails { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 16rem; padding: 8px; border: 1px solid light-dark(#d6dfe3, #506068); border-radius: 5px; user-select: text; }
+    #debugPanel h2 { font-size: 16px; margin: 0 0 8px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="heading">Push to Odoo</h1>
+    <p id="intro" class="intro muted">Create an opportunity, then continue the conversation in Odoo.</p>
+    <nav id="debugTabs" role="tablist" aria-label="Push window views" hidden>
+      <button id="reviewTab" type="button" role="tab" aria-controls="reviewPanel" aria-selected="true">Review</button>
+      <button id="debugTab" type="button" role="tab" aria-controls="debugPanel" aria-selected="false">Debugging</button>
+    </nav>
+    <section id="reviewPanel" role="tabpanel" aria-labelledby="reviewTab">
+    <label for="mode">Destination</label>
+    <select id="mode"><option value="new">Create a new opportunity</option><option value="existing">Attach to an existing record</option></select>
+    <p id="status" role="status" aria-live="polite">Reading the selected email and checking Odoo…</p>
+    <div id="review" hidden>
+      <section id="targetSection" hidden>
+        <div id="recentTargetsSection" hidden><label for="recentTargets">Recent destinations</label><select id="recentTargets"><option value="">Choose a recent record…</option></select><p class="muted intro">Choosing a record checks its current details before you attach the email.</p></div>
+        <label for="recordType">Record type</label><select id="recordType" aria-describedby="recordSearchHelp"><option value="">All common record types</option></select>
+        <label for="recordQuery">Search records</label>
+        <div class="record-query"><input id="recordQuery" type="search" minlength="2" maxlength="120" placeholder="Name or reference" aria-describedby="recordSearchHelp"><button id="searchRecords" type="button">Search</button></div>
+        <p id="recordSearchHelp" class="muted intro">Search CRM, sales, purchases, accounting, transfers, contacts, projects and tasks. Choose a type to search other records.</p>
+        <p id="searchStatus" class="muted" role="status" aria-live="polite"></p>
+        <ul id="searchResults" aria-label="Matching Odoo records" hidden></ul>
+        <details id="recordLink"><summary>Paste an Odoo link instead</summary>
+          <label for="targetUrl">Odoo record URL</label><input id="targetUrl" type="url" placeholder="Paste the record's browser URL">
+          <button id="checkTarget" type="button">Check record</button>
+        </details>
+        <dl id="targetPreview" hidden><dt>Record type</dt><dd id="targetKind"></dd><dt>Reference</dt><dd id="targetName"></dd><dt id="targetPartnerLabel">Customer</dt><dd id="targetCustomer"></dd><dt>Status</dt><dd id="targetState"></dd></dl>
+      </section>
+      <label id="titleLabel" for="title">Opportunity title</label><input id="title" maxlength="500">
+      <dl>
+        <dt>From</dt><dd id="from"></dd><dt>Reply to</dt><dd id="reply"></dd>
+        <dt>Sent</dt><dd id="date"></dd><dt id="ownerLabel">Assigned to</dt><dd id="owner"></dd>
+        <dt id="teamLabel">Sales team</dt><dd id="team"></dd><dt id="stageLabel">Stage</dt><dd id="stage"></dd>
+        <dt>Odoo server</dt><dd id="server"></dd>
+      </dl>
+      <p id="thread" class="muted" hidden>This email has earlier thread references. This action creates a new opportunity; it does not attach to an existing conversation.</p>
+      <section id="attachmentsSection" hidden>
+        <h2>Attachments</h2>
+        <label class="attachment-choice"><input id="removeAttachments" type="checkbox" aria-describedby="attachmentNotice">Remove attachments — remember for future imports</label>
+        <p id="attachmentNotice" hidden>Saved preference is on: no attachments will be imported.</p>
+        <p id="attachmentSummary" role="status" aria-live="polite"></p>
+        <div class="attachment-tools" aria-label="Attachment selection"><button id="selectAllAttachments" type="button">Select all</button><button id="selectNoAttachments" type="button">Select none</button><button id="excludeInlineAttachments" type="button" hidden>Exclude inline images</button></div>
+        <p id="selectionNotice" class="muted" hidden></p>
+        <ul id="files"></ul>
+      </section>
+      <details id="historySection"><summary>Import history</summary><p class="muted intro">Last 50 attempts for this Odoo account, saved only in this Thunderbird profile.</p><p id="historyEmpty" class="muted">No imports recorded yet.</p><ul id="historyList"></ul><button id="clearHistory" type="button" hidden>Clear history</button></details>
+    </div>
+    </section>
+    <section id="debugPanel" role="tabpanel" aria-labelledby="debugTab" hidden>
+      <h2>Debugging</h2>
+      <div id="diagnostics"><pre id="timingDetails">No timing details yet.</pre></div>
+    </section>
+  </main>
+  <footer class="actions" aria-label="Import actions">
+    <button id="add" disabled>Push to Odoo</button>
+    <a id="open" target="_blank" rel="noopener noreferrer">Open in Odoo</a>
+    <button id="check">Recheck status</button><button id="settings">Settings</button><button id="close">Close</button>
+  </footer>
+  <script src="import.js" type="module"></script>
+</body>
+</html>

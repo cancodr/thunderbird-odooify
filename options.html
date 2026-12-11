@@ -1,305 +1,83 @@
 <!doctype html>
-<html>
+<!-- Elkor fork: settings replaced for the CRM workflow, 2026-12-04. GPL-2.0. -->
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Odoo Email Connector – Settings</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Odooify | Settings</title>
     <style>
-      body {
-        max-width: 36rem;
-        margin: 0 auto;
-        padding: 2rem 1rem;
-        color: #222;
-        line-height: 1.5;
-      }
-      .header {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-        margin-bottom: 0.5rem;
-      }
-      .header h1 {
-        margin: 0;
-        font-size: 1.3rem;
-      }
-      .tagline {
-        margin: 0 0 1.5rem;
-        color: #555;
-        font-size: 0.9em;
-      }
-      .usage {
-        background: #f0f7ff;
-        border: 1px solid #b8d4f0;
-        border-radius: 4px;
-        padding: 0.6rem 0.8rem;
-        margin-bottom: 1.5rem;
-        font-size: 0.85em;
-      }
-      .usage strong {
-        display: block;
-        margin-bottom: 0.3rem;
-      }
-      .usage ul {
-        margin: 0;
-        padding-left: 1.2rem;
-      }
-      .usage li {
-        margin-bottom: 0.15rem;
-      }
-      .usage em {
-        font-style: normal;
-        background: #dce8f5;
-        padding: 0.1em 0.3em;
-        border-radius: 2px;
-        font-size: 0.95em;
-      }
-      .notice {
-        background: #fff3cd;
-        border: 1px solid #ffc107;
-        border-radius: 4px;
-        padding: 0.6rem 0.8rem;
-        margin-bottom: 1.5rem;
-        font-size: 0.85em;
-      }
-      .notice strong {
-        display: block;
-        margin-bottom: 0.3rem;
-      }
-      .notice ul {
-        margin: 0;
-        padding-left: 1.2rem;
-      }
-      label {
-        display: inline-block;
-      }
-      input[type="text"],
-      input[type="password"],
-      input[type="number"],
-      select {
-        width: 100%;
-        padding: 0.3rem;
-        box-sizing: border-box;
-        border: 1px solid #bbb;
-        border-radius: 3px;
-      }
-      input[type="number"] {
-        width: 6rem;
-      }
-      button {
-        padding: 0.4rem 1rem;
-        margin-right: 0.5rem;
-      }
-      hr {
-        margin: 1.5rem 0;
-        border: none;
-        border-top: 1px solid #ddd;
-      }
-      .info {
-        font-size: 0.9em;
-        color: #555;
-        margin: 0.5rem 0;
-      }
-      #status {
-        margin-top: 1rem;
-        min-height: 1.2em;
-        white-space: pre-line;
-      }
-      #status code {
-        font-family: monospace;
-        background: #e8e8e8;
-        padding: 0.1em 0.3em;
-        border-radius: 3px;
-      }
-      .main {
-        display: flex;
-        gap: 1.5rem;
-      }
-      .main > .forms {
-        flex: 1;
-        min-width: 0;
-      }
-      .main > .sidebar {
-        width: 18rem;
-        flex-shrink: 0;
-      }
+      :root { color-scheme: light dark; font: 15px/1.55 system-ui, sans-serif; }
+      body { margin: 0 auto; max-width: 44rem; padding: 2.5rem 1.5rem; }
+      h1 { font-size: 1.65rem; line-height: 1.2; margin: 0 0 .4rem; }
+      h2 { font-size: 1.1rem; margin: 0 0 1rem; }
+      p { margin: .5rem 0 1rem; }
+      .muted { color: light-dark(#535e65, #b8c2c8); font-size: .9rem; }
+      .build { display: inline-block; padding: .15rem .6rem; margin-bottom: .8rem; border-radius: 1rem; background: light-dark(#e8f2ed, #223d30); font-size: .78rem; }
+      fieldset { border: 1px solid light-dark(#d4dcda, #56625c); border-radius: .65rem; margin: 1.5rem 0; padding: 1.3rem; min-width: 0; }
+      label { display: block; font-weight: 600; margin-top: 1rem; }
+      label:first-of-type { margin-top: 0; }
+      input, select, button { font: inherit; }
+      input, select { box-sizing: border-box; width: 100%; padding: .6rem .7rem; margin-top: .3rem; border: 1px solid light-dark(#aebcb5, #697a71); border-radius: .35rem; }
+      .checkbox { display: flex; gap: .6rem; align-items: center; }
+      .checkbox input { width: auto; margin: 0; }
+      input:focus, select:focus, button:focus-visible { outline: 2px solid #287d56; outline-offset: 2px; }
+      button { cursor: pointer; padding: .55rem 1rem; border: 1px solid light-dark(#aebcb5, #697a71); border-radius: .35rem; }
+      button:disabled { cursor: default; opacity: .55; }
+      #save { background: #236b49; border-color: #236b49; color: #fff; }
+      #test { margin-top: .7rem; }
+      #testStatus, #status, #destinationNote, #debuggingStatus { white-space: pre-line; overflow-wrap: anywhere; min-height: 1.5em; margin: .7rem 0 0; }
+      .error { color: light-dark(#a32c26, #ffb4ae); }
+      .success { color: light-dark(#236b49, #a2d8b8); }
+      #assignedUser { padding: .7rem .8rem; border-radius: .35rem; background: light-dark(#eff3f1, #26332b); }
+      footer { margin-top: 2rem; border-top: 1px solid light-dark(#d4dcda, #56625c); padding-top: 1rem; }
     </style>
   </head>
   <body>
-    <div class="header">
-      <img src="icons/odoo-48.png" width="48" height="48" alt="" />
-      <h1>Odoo Email Connector</h1>
-    </div>
-    <p class="tagline">
-      Links Thunderbird emails to Odoo objects &mdash; verify, import, and sync
-      message IDs with your Odoo instance.
-    </p>
+    <span class="build">Local test build</span>
+    <h1>Odooify</h1>
+    <p class="muted">Add a selected Thunderbird email to your CRM, then continue the conversation in Odoo.</p>
 
-    <div class="main">
-      <div class="forms">
-        <h2>Odoo Connection</h2>
+    <form id="settings">
+      <fieldset>
+        <h2>Connect to Odoo</h2>
+        <label for="url">Odoo address</label>
+        <input id="url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://your-database.odoo.com" disabled />
+        <label for="apikey">Your Odoo API key</label>
+        <input id="apikey" type="password" required autocomplete="off" spellcheck="false" disabled />
+        <p class="muted">Use a key belonging to your own Odoo account. Opportunities will be assigned to that account.</p>
+        <label for="db">Database name <span class="muted">(optional)</span></label>
+        <input id="db" type="text" autocomplete="off" spellcheck="false" disabled />
+        <button id="test" type="button" disabled>Test connection</button>
+        <p id="testStatus" role="status" aria-live="polite"></p>
+      </fieldset>
 
-        <form id="settings">
-          <label>
-            Odoo URL:<br />
-            <input
-              id="url"
-              type="text"
-              placeholder="https://my.odoo.com"
-            /> </label
-          ><br /><br />
+      <fieldset>
+        <h2>New opportunities</h2>
+        <p id="assignedUser">Test the connection to identify your Odoo account.</p>
+        <label for="crmTeamId">Sales team</label>
+        <select id="crmTeamId" disabled><option value="">Test the connection first</option></select>
+        <label for="crmStageId">Initial stage</label>
+        <select id="crmStageId" disabled><option value="">Test the connection first</option></select>
+        <p id="destinationNote" class="muted">Choose the team that handles your enquiries and its New stage.</p>
+      </fieldset>
 
-          <label>
-            API Key:<br />
-            <input id="apikey" type="password" /> </label
-          ><br /><br />
+      <fieldset>
+        <h2>Debugging</h2>
+        <label class="checkbox" for="enableDebugging"><input id="enableDebugging" type="checkbox" disabled />Enable the Debugging tab</label>
+        <p class="muted">Show request timings in a separate tab of new push windows. This preference saves immediately and does not change your Odoo connection.</p>
+        <p id="debuggingStatus" role="status" aria-live="polite"></p>
+      </fieldset>
 
-          <label>
-            Database (optional):<br />
-            <input id="db" type="text" /> </label
-          ><br /><br />
+      <button id="save" type="submit" aria-describedby="saveHint" disabled>Save settings</button>
+      <p id="saveHint" class="muted" role="status">Loading settings...</p>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
 
-          <button id="test" type="button">Test connection</button>
-          <span
-            id="testStatus"
-            role="status"
-            aria-live="polite"
-            style="margin-left: 0.5rem; font-size: 0.9em"
-          ></span>
-          <br /><br />
-          <button id="save" type="submit" disabled>Save</button>
-        </form>
-
-        <hr />
-
-        <h3>Import Settings</h3>
-
-        <form id="ticketSettings">
-          <label>
-            Default Helpdesk Team:<br />
-            <select id="helpdeskTeamId" disabled>
-              <option value="">— not set —</option>
-            </select>
-          </label>
-          <p class="info">
-            Team preselected when importing an email as a Ticket (import dialog
-            and status bar). Leave "not set" to let Odoo choose its default
-            team.
-          </p>
-          <p class="info">
-            "Load teams from Odoo" reads the Helpdesk teams and caches them.
-            "Test connection" does the same. Click it again after changing the
-            teams in Odoo.
-          </p>
-          <p id="helpdeskNote" class="info"></p>
-          <button id="loadTeams" type="button" disabled>
-            Load teams from Odoo
-          </button>
-          <span
-            id="loadTeamsStatus"
-            role="status"
-            aria-live="polite"
-            style="margin-left: 0.5rem; font-size: 0.9em"
-          ></span>
-          <br /><br />
-          <label>
-            <input id="rewriteDeliveredTo" type="checkbox" disabled />
-            Replace <code>Delivered-To</code> with <code>X-Original-To</code>
-            before upload
-          </label>
-          <p class="info">
-            Odoo reads the recipients from <code>Delivered-To</code> first.
-            After local delivery this header can hold an internal mailbox, which
-            Odoo then adds as a follower. When enabled,
-            <code>Delivered-To</code> is replaced with
-            <code>X-Original-To</code>, or removed if that header is missing.
-          </p>
-          <button id="saveTicket" type="button" disabled>Save</button>
-          <span
-            id="ticketStatus"
-            role="status"
-            aria-live="polite"
-            style="margin-left: 0.5rem; font-size: 0.9em"
-          ></span>
-        </form>
-
-        <hr />
-
-        <h3>Odoo Sync</h3>
-
-        <form id="syncSettings">
-          <label>
-            Max age (days, 0 = unlimited):<br />
-            <input id="maxAgeDays" type="number" min="0" value="365" />
-          </label>
-          <br /><br />
-          <label>
-            Sync limit (0 = unlimited):<br />
-            <input id="syncLimit" type="number" min="0" value="10000" />
-          </label>
-          <br /><br />
-          <button id="saveSync" type="button">Save</button>
-          <button id="countBtn" type="button">Count</button>
-          <span
-            id="countResult"
-            role="status"
-            aria-live="polite"
-            style="margin-left: 0.5rem; font-size: 0.9em"
-          ></span>
-        </form>
-
-        <br />
-        <button id="clearCache" type="button" style="margin-right: 0.5rem">
-          Clear Cache
-        </button>
-        <button id="syncNow" type="button">Sync</button>
-
-        <p class="info" id="cacheInfo"></p>
-
-        <p id="status"></p>
-      </div>
-      <div class="sidebar">
-        <div class="usage">
-          <strong>How it works</strong>
-          <ul>
-            <li>
-              <em>Status bar</em> &mdash; when viewing an email, shows whether
-              it is known in Odoo (cache only, no server request). Only appears
-              if the email has cached data; otherwise hidden.
-            </li>
-            <li>
-              <em>Verify</em> &mdash; checks if the email exists on the Odoo
-              server
-            </li>
-            <li><em>Add / Import</em> &mdash; uploads the email to Odoo</li>
-            <li>
-              <em>Sync from Odoo</em> &mdash; batch-caches message IDs for
-              instant status display
-            </li>
-          </ul>
-        </div>
-
-        <div class="notice">
-          <strong>Data exchanged with your Odoo server:</strong>
-          No data is sent automatically &mdash; only when you click a button.
-          <ul>
-            <li>
-              Verify: queries the server with the email's <em>Message-ID</em>,
-              <em>In-Reply-To ID</em> and <em>Reference IDs</em> headers
-            </li>
-            <li>
-              Add / Import: uploads the complete email including headers, body,
-              and attachments
-            </li>
-            <li>
-              Sync: downloads email metadata (<em>Message-ID</em>,
-              <em>Odoo model name</em>, <em>record ID</em>,
-              <em>Odoo message ID</em>) &mdash; no email content transferred
-            </li>
-          </ul>
-        </div>
-      </div>
-    </div>
-
-    <script src="lib/importChoice.js"></script>
+    <footer class="muted">
+      <p>After saving, right-click one email in Thunderbird and choose <strong>Odooify &gt; Push to Odoo</strong>.</p>
+      <p>Your API key is kept in this add-on's local Thunderbird storage. It is not protected by a separate password vault. Only the configured Odoo site receives your connection requests and selected email content.</p>
+      <p>Based on Odoo Email Connector by Joerg Steffens and upstream contributors. Distributed under <a href="LICENSE">GNU GPL version 2</a>, without warranty. See <a href="ATTRIBUTIONS.md">attributions</a> and <a href="PRIVACY.md">privacy information</a>.</p>
+    </footer>
     <script type="module" src="options.js"></script>
   </body>
 </html>
