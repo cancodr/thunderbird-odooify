@@ -2,7 +2,7 @@
 
 Odooify is a Thunderbird add-on for importing a selected incoming email into Odoo. Create a new CRM opportunity, or choose an existing record and add the email to its chatter without forwarding it.
 
-**Version: 0.3.0.** Odooify targets Thunderbird 153 ESR and Odoo Online/SaaS 19.3. Broader compatibility testing and Thunderbird Add-ons publication are pending. Evaluate it with harmless messages in a test database first.
+**Version: 0.3.1.** Odooify targets Thunderbird 153 ESR and Odoo Online/SaaS 19.3. Broader compatibility testing and Thunderbird Add-ons publication are pending. Evaluate it with harmless messages in a test database first.
 
 Odooify is an independent **GPL-2.0 fork of [Odoo Email Connector](https://github.com/joergsteffens/thunderbird2odoo)** by Joerg Steffens and upstream contributors. The starting point is upstream `v0.7.0`, commit `775902ebc03a346d1cc2d51bbede22411dd703c3`. See [ATTRIBUTIONS.md](ATTRIBUTIONS.md), [NOTICE.txt](NOTICE.txt), and [LICENSE](LICENSE). The original documentation is preserved in [README.upstream.md](README.upstream.md). No upstream endorsement is implied.
 
@@ -54,7 +54,9 @@ The API key is stored in Thunderbird extension `storage.local`, not a separate e
 
 Right-click one incoming message and choose **Odooify → Push to Odoo** for a new opportunity, or **Attach to existing record** for an existing destination. Review the email, attachments, and destination before using the final import action. Opening a review can read Odoo account/destination information; the reviewed write begins only when the import button is clicked.
 
-For existing records, **Search records** accepts at least two characters of a name or reference. Search common types together or filter to a discovered record type. Selecting a result reads its current details. A pasted internal Odoo URL and recent destinations use the same destination check. Editing the search or URL clears the checked preview. Portal/share links and links to another Odoo server are rejected.
+The existing-record review has **URL**, **Search**, and **Recent** destination tabs, with **URL** selected initially and email details expanded by default. Paste an internal Odoo record URL and use the inline **Check** button, search for a record, or choose a recent destination. Switching tabs preserves draft inputs and the shared checked destination. **Recent** remains available even before any destinations have been saved; use URL or Search to choose the first one.
+
+**Search records** accepts at least two characters of a name or reference. Record types load when Search is first opened; record searches run only when explicitly requested. Search common types together or filter to a discovered record type. Selecting a result reads its current details. URL and Recent use the same destination check. Editing the search or URL clears the checked preview. Portal/share links and links to another Odoo server are rejected.
 
 Common search shows up to six matches per type; a filtered search shows up to 30. Refine the query when a limit is reached. Partial search failures are displayed. Searches follow normal Odoo permissions and active-record filtering; archived records can still be checked by URL.
 
@@ -99,7 +101,7 @@ Build the extension and its corresponding source archive:
 node scripts/build.mjs
 ```
 
-The build runs checks, then writes `dist/odooify-0.3.0.xpi`, `dist/odooify-0.3.0-source.zip`, and `dist/SHA256SUMS.txt`. Archives use fixed ordering and timestamps so unchanged source produces identical packages. Normal builds use committed PNG icons and do not require Windows graphics tools. `npm test` also runs the active checks.
+The build runs checks, then writes `dist/odooify-0.3.1.xpi`, `dist/odooify-0.3.1-source.zip`, and `dist/SHA256SUMS.txt`. Archives use fixed ordering and timestamps so unchanged source produces identical packages. Normal builds use committed PNG icons and do not require Windows graphics tools. `npm test` also runs the active checks.
 
 The active runtime is listed explicitly in `scripts/build.mjs`. Import logic is in `lib/opportunityImport.js`, MIME handling in `lib/thunderbirdMail.js`, destination validation/search in `lib/recordTargets.js` and `lib/recordSearch.js`, and request pacing in `lib/requestScheduler.js`. Historical UI tests under `test/upstream/` are excluded from the active suite; some legacy helper tests remain active.
 

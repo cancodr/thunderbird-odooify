@@ -94,6 +94,10 @@ class FakeElement {
     return this.dispatch("click");
   }
 
+  focus() {
+    if (!this.disabled) this.ownerDocument.activeElement = this;
+  }
+
   /** All descendants, depth first. */
   *walk() {
     for (const c of this.children) {
@@ -113,6 +117,7 @@ class FakeTextNode extends FakeElement {
 export class FakeDocument {
   constructor() {
     this.body = new FakeElement("body", this);
+    this.activeElement = this.body;
     this.detached = new Map(); // id -> element not attached to body
   }
 
@@ -160,6 +165,7 @@ export function documentFromHtml(html) {
     const el = doc.add(tag, id, {
       disabled: /\sdisabled\b/.test(attrs),
       checked: /\schecked\b/.test(attrs),
+      open: /\sopen\b/.test(attrs),
     });
     if (tag === "select") {
       const end = html.indexOf("</select>", m.index);

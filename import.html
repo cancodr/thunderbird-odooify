@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Odooify, added 2026-12-04; compact layout/progress updated 2026-12-07. GPL-2.0; see LICENSE. -->
+<!-- Odooify, added 2026-12-04; destination tabs updated 2026-12-11. GPL-2.0; see LICENSE. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -24,16 +24,26 @@
     #status.error { background: light-dark(#fff0ec, #482b26); }
     #thread { margin: 8px 0 12px; font-size: 12px; }
     select { width:100%;font:inherit;padding:7px 9px;margin:4px 0 10px; }
-    #targetSection { padding:10px;border:1px solid light-dark(#d6dfe3,#506068);border-radius:5px;margin-bottom:12px; }
+    #targetSection { margin-bottom:16px; }
+    .destination-tabs { display:flex;gap:24px;margin-bottom:14px;border-bottom:1px solid light-dark(#d6dfe3,#506068); }
+    .destination-tabs button { padding:9px 4px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:inherit; }
+    .destination-tabs button[aria-selected="true"] { border-bottom-color:light-dark(#126b60,#92d6cc);font-weight:600; }
+    .destination-tabs button:focus-visible { outline:2px solid light-dark(#126b60,#92d6cc);outline-offset:2px; }
+    .record-url { display:flex;gap:8px;align-items:center;margin:4px 0 8px; }
+    .record-url input { flex:1;min-width:0;margin:0; }
+    .record-url button { flex:0 0 auto;white-space:nowrap; }
+    .destination-preview { padding:10px;margin-top:14px;border:1px solid light-dark(#d6dfe3,#506068);border-radius:6px;background:light-dark(#f3f6f7,#292f35); }
+    .destination-preview h2 { font-size:13px;margin:0; }
+    #targetEmpty { font-size:13px;margin:6px 0 0; }
     #targetPreview { margin-bottom:0; }
-    .record-query { display:flex;gap:8px;align-items:baseline; }
-    .record-query input { flex:1;min-width:0; }
+    .record-query { display:flex;gap:8px;align-items:center;margin:4px 0 8px; }
+    .record-query input { flex:1;min-width:0;margin:0; }
     #searchStatus { font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0 8px; }
     #searchStatus.error { color:light-dark(#a32c19,#ffb4a3); }
     #searchResults { list-style:none;padding:0;margin:0 0 10px;max-height:190px;overflow-y:auto; }
     #searchResults button { width:100%;text-align:left;overflow-wrap:anywhere;padding:7px 9px; }
-    #recordLink { margin-top:8px;font-size:13px; }
-    #recordLink summary { cursor:pointer;margin-bottom:6px; }
+    #emailDetails { margin-top:12px;padding-top:10px;border-top:1px solid light-dark(#d6dfe3,#506068); }
+    #emailDetails > summary { cursor:pointer;font-weight:600;margin-bottom:10px; }
     #attachmentsSection { margin-top: 12px; }
     #attachmentsSection h2 { font-size: 14px; margin: 0; }
     input[type="checkbox"] { width: auto; margin: 0 7px 0 0; padding: 0; }
@@ -79,19 +89,35 @@
     <p id="status" role="status" aria-live="polite">Reading the selected email and checking Odoo…</p>
     <div id="review" hidden>
       <section id="targetSection" hidden>
-        <div id="recentTargetsSection" hidden><label for="recentTargets">Recent destinations</label><select id="recentTargets"><option value="">Choose a recent record…</option></select><p class="muted intro">Choosing a record checks its current details before you attach the email.</p></div>
+        <nav id="destinationTabs" class="destination-tabs" role="tablist" aria-label="Find an Odoo destination">
+          <button id="urlTab" type="button" role="tab" aria-controls="urlPanel" aria-selected="true" tabindex="0">URL</button>
+          <button id="searchTab" type="button" role="tab" aria-controls="searchPanel" aria-selected="false" tabindex="-1">Search</button>
+          <button id="recentTab" type="button" role="tab" aria-controls="recentPanel" aria-selected="false" tabindex="-1">Recent</button>
+        </nav>
+        <section id="urlPanel" role="tabpanel" aria-labelledby="urlTab">
+          <label for="targetUrl">Odoo record URL</label>
+          <div class="record-url"><input id="targetUrl" type="url" placeholder="Paste the record's browser URL" aria-describedby="recordUrlHelp"><button id="checkTarget" type="button">Check</button></div>
+          <p id="recordUrlHelp" class="muted intro">Paste a record link from your Odoo site, then check its destination.</p>
+        </section>
+        <section id="searchPanel" role="tabpanel" aria-labelledby="searchTab" hidden>
         <label for="recordType">Record type</label><select id="recordType" aria-describedby="recordSearchHelp"><option value="">All common record types</option></select>
         <label for="recordQuery">Search records</label>
         <div class="record-query"><input id="recordQuery" type="search" minlength="2" maxlength="120" placeholder="Name or reference" aria-describedby="recordSearchHelp"><button id="searchRecords" type="button">Search</button></div>
         <p id="recordSearchHelp" class="muted intro">Search CRM, sales, purchases, accounting, transfers, contacts, projects and tasks. Choose a type to search other records.</p>
         <p id="searchStatus" class="muted" role="status" aria-live="polite"></p>
         <ul id="searchResults" aria-label="Matching Odoo records" hidden></ul>
-        <details id="recordLink"><summary>Paste an Odoo link instead</summary>
-          <label for="targetUrl">Odoo record URL</label><input id="targetUrl" type="url" placeholder="Paste the record's browser URL">
-          <button id="checkTarget" type="button">Check record</button>
-        </details>
+        </section>
+        <section id="recentPanel" role="tabpanel" aria-labelledby="recentTab" hidden>
+          <p id="recentEmpty" class="muted intro">No recent destinations yet. Checked records will appear here for this Odoo account.</p>
+          <div id="recentTargetsSection" hidden><label for="recentTargets">Recent destinations</label><select id="recentTargets"><option value="">Choose a recent record…</option></select><p class="muted intro">Choosing a record checks its current details before you attach the email.</p></div>
+        </section>
+        <section class="destination-preview" aria-label="Checked destination">
+        <h2>Checked destination</h2>
+        <p id="targetEmpty" class="muted">Choose a record using URL, Search, or Recent.</p>
         <dl id="targetPreview" hidden><dt>Record type</dt><dd id="targetKind"></dd><dt>Reference</dt><dd id="targetName"></dd><dt id="targetPartnerLabel">Customer</dt><dd id="targetCustomer"></dd><dt>Status</dt><dd id="targetState"></dd></dl>
+        </section>
       </section>
+      <details id="emailDetails" open><summary>Email and attachments</summary>
       <label id="titleLabel" for="title">Opportunity title</label><input id="title" maxlength="500">
       <dl>
         <dt>From</dt><dd id="from"></dd><dt>Reply to</dt><dd id="reply"></dd>
@@ -109,6 +135,7 @@
         <p id="selectionNotice" class="muted" hidden></p>
         <ul id="files"></ul>
       </section>
+      </details>
       <details id="historySection"><summary>Import history</summary><p class="muted intro">Last 50 attempts for this Odoo account, saved only in this Thunderbird profile.</p><p id="historyEmpty" class="muted">No imports recorded yet.</p><ul id="historyList"></ul><button id="clearHistory" type="button" hidden>Clear history</button></details>
     </div>
     </section>

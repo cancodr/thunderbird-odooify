@@ -31,12 +31,19 @@ function openSearchPage(handler = () => undefined) {
 
 const requests = (page,action) => page.sentMessages.filter(message => message.action === action);
 const resultButtons = page => [...page.el("searchResults").walk()].filter(element => element.tagName === "BUTTON");
-async function ready(page) {await page.loaded;await settle();}
+async function ready(page, enterSearch = true) {
+  await page.loaded;await settle();
+  if (enterSearch) {await page.el("searchTab").click();await settle();}
+}
 async function query(page,value) {page.el("recordQuery").value=value;await page.el("recordQuery").dispatch("input");}
 async function search(page,value = "S00703") {await query(page,value);await page.el("searchRecords").click();await settle();}
 
-test("existing review loads record types without searching or posting an email", async () => {
-  const page=openSearchPage();await ready(page);
+test("record types load only when Search is first opened in a review", async () => {
+  const page=openSearchPage();await ready(page,false);
+  assert.equal(requests(page,"getRecordSearchTypes").length,0);
+  await page.el("recentTab").click();await page.el("urlTab").click();
+  assert.equal(requests(page,"getRecordSearchTypes").length,0);
+  await page.el("searchTab").click();await settle();
   assert.equal(requests(page,"getRecordSearchTypes").length,1);
   assert.equal(requests(page,"getRecordSearchTypes")[0].token,preview.token);
   assert.equal(page.el("recordType").options[0].value,"");
@@ -45,6 +52,8 @@ test("existing review loads record types without searching or posting an email",
   assert.equal(requests(page,"searchRecordTargets").length,0);
   assert.equal(requests(page,"importOpportunity").length,0);
   assert.equal(page.el("add").disabled,true);
+  await page.el("urlTab").click();await page.el("recentTab").click();await page.el("searchTab").click();
+  assert.equal(requests(page,"getRecordSearchTypes").length,1);
 });
 
 test("search requires a bounded query and sends trimmed text with its type filter", async () => {
@@ -176,12 +185,15 @@ test("a delayed type list from an old review cannot replace the current account'
       return {ok:true,types:[types[0]]};
     }
   });
-  await settle();assert.equal(typeof finishOldTypes,"function");
+  await ready(page,false);
+  const oldTypes=page.el("searchTab").click();await settle();
+  assert.equal(typeof finishOldTypes,"function");
   page.el("mode").value="new";await page.el("mode").dispatch("change");
   page.el("mode").value="existing";await page.el("mode").dispatch("change");
+  await page.el("searchTab").click();await settle();
   assert.equal(preparations,3);
   finishOldTypes({ok:true,types:[{model:"x_old_record",label:"Old account's record",global:false}]});
-  await ready(page);
+  await oldTypes;await settle();
   assert.equal(page.el("recordType").options.some(option => option.value === "sale.order"),true);
   assert.equal(page.el("recordType").options.some(option => option.value === "x_old_record"),false);
   await search(page);

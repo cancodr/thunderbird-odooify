@@ -1,4 +1,4 @@
-// Odooify, added 2026-12-04; compact attachments/progress updated 2026-12-07.
+// Odooify, added 2026-12-04; destination tabs updated 2026-12-11.
 // GPL-2.0; see LICENSE.
 const el = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -22,6 +22,27 @@ let currentServer = "";
 let searchVersion = 0;
 let recordTypesVersion = 0;
 let recordTypesLoading = false;
+let recordTypesLoaded = false;
+let destinationMethod = "url";
+const destinationMethods = ["url", "search", "recent"];
+function updateDestinationTabs() {
+  for (const method of destinationMethods) el(`${method}Tab`).disabled = !!activeRequestId;
+}
+function showDestinationMethod(method, focus = false) {
+  destinationMethod = method;
+  for (const name of destinationMethods) {
+    const selected = name === method;
+    el(`${name}Tab`).ariaSelected = String(selected);
+    el(`${name}Tab`).tabIndex = selected ? 0 : -1;
+    el(`${name}Panel`).hidden = !selected;
+  }
+  if (focus) el(`${method}Tab`).focus?.();
+}
+async function selectDestinationMethod(method, focus = false) {
+  if (activeRequestId || !destinationMethods.includes(method)) return;
+  showDestinationMethod(method, focus);
+  if (method === "search" && token && isExisting()) await loadRecordTypes();
+}
 function updateSearchControls() {
   const disabled = !!activeRequestId || recordTypesLoading || !token || !isExisting();
   for (const id of ["recordType", "recordQuery", "searchRecords"]) el(id).disabled = disabled;
@@ -39,11 +60,12 @@ function clearSearchResults() {
 }
 function invalidateTarget() {
   targetReady = false;reviewedTarget = null;reattachDeleted = false;
-  el("targetPreview").hidden = true;el("add").disabled = true;link(null);
+  el("targetPreview").hidden = true;el("targetEmpty").hidden = false;el("add").disabled = true;link(null);
 }
 function resetRecordTypes() {
   recordTypesVersion++;
   recordTypesLoading = false;
+  recordTypesLoaded = false;
   el("recordType").textContent = "";
   const option = document.createElement("option");
   option.value = "";option.textContent = "All common record types";
@@ -53,8 +75,9 @@ function searchWarnings(failures) {
   return Array.isArray(failures) ? failures.map(failure => `${failure.label}: ${failure.message}`).join("\n") : "";
 }
 async function loadRecordTypes() {
-  if (!token || !isExisting()) return;
+  if (!token || !isExisting() || recordTypesLoaded || recordTypesLoading) return;
   const reviewToken = token, version = ++recordTypesVersion;
+  recordTypesLoaded = true;
   recordTypesLoading = true;updateSearchControls();
   searchStatus("Loading record types…");
   try {
@@ -111,7 +134,7 @@ async function searchRecords() {
     const warnings = searchWarnings(result.failures);
     const count = result.results.length;
     searchStatus([count ? `${count} match${count === 1 ? "" : "es"}. Choose a record to check its details.` : warnings ? "No matches in the record types that could be searched." : "No matching records. Try another name, reference or record type.",result.truncated ? "Showing the first matches. Refine your search or choose a record type for more." : "",warnings].filter(Boolean).join("\n"));
-    status(count ? "Choose a search result and review its destination before attaching this email." : "Search for a record or paste an Odoo link.");
+    status(count ? "Choose a search result and review its destination before attaching this email." : "Choose a destination using URL, Search, or Recent.");
   } catch (err) {
     if (version === searchVersion && token === reviewToken) {
       el("searchResults").textContent = "";el("searchResults").hidden = true;
@@ -194,6 +217,7 @@ function renderActivity(result) {
     }
     el("recentTargets").value = "";
     el("recentTargetsSection").hidden = recentTargets.length === 0;
+    el("recentEmpty").hidden = recentTargets.length > 0;
   }
   if (Array.isArray(result.history)) {
     el("historyList").textContent = "";
@@ -242,7 +266,7 @@ function modeUi() {
   const existing = isExisting();
   document.title = existing ? "Attach email to Odoo | Odooify" : "Push to Odoo | Odooify";
   el("heading").textContent = existing ? "Attach email to Odoo" : "Push to Odoo";
-  el("intro").textContent = existing ? "Search for a record and review it before attaching this email." : "Create an opportunity, then continue the conversation in Odoo.";
+  el("intro").textContent = existing ? "Choose a record, then review the destination before attaching this email." : "Create an opportunity, then continue the conversation in Odoo.";
   el("targetSection").hidden = !existing;
   el("titleLabel").textContent = existing ? "Email subject" : "Opportunity title";
   el("title").readOnly = existing;
@@ -257,6 +281,7 @@ function link(url) {
 }
 function startRequest() {
   activeRequestId = globalThis.crypto?.randomUUID?.() || `${fallbackPrefix}-${++requestCounter}`;
+  updateDestinationTabs();
   el("recentTargets").disabled = true;
   updateSearchControls();
   updateAttachmentChoices();
@@ -294,6 +319,7 @@ function showDiagnostic(diagnostic) {
 function finishRequest(requestId, diagnostic) {
   if (activeRequestId !== requestId) return;
   activeRequestId = null;
+  updateDestinationTabs();
   el("recentTargets").disabled = false;
   updateSearchControls();
   updateAttachmentChoices();
@@ -315,6 +341,7 @@ async function load(checkStatus = false) {
   targetReady = false;
   reviewedTarget = null;
   el("targetPreview").hidden = true;
+  el("targetEmpty").hidden = false;
   el("mode").disabled = true;
   el("checkTarget").disabled = true;
   el("add").disabled = true;
@@ -338,7 +365,7 @@ async function load(checkStatus = false) {
     token = result.token;
     currentServer = result.server;
     renderActivity(result);
-    if (result.targetUrl) {el("targetUrl").value = result.targetUrl;el("recordLink").open = true;}
+    if (result.targetUrl) {el("targetUrl").value = result.targetUrl;showDestinationMethod("url");}
     el("title").value = result.subject;
     for (const [id, key] of [["from", "from"], ["reply", "replyTo"], ["date", "date"], ["owner", "owner"], ["team", "team"], ["stage", "stage"], ["server", "server"]]) el(id).textContent = result[key];
     el("date").textContent += " UTC";
@@ -373,18 +400,28 @@ async function load(checkStatus = false) {
       link(result.existing.url);
     } else {
       const recovery = pendingWrite || result.recoverable;
-      status(isExisting() ? "Search for an Odoo record or paste a link, then check the destination." : recovery ? "A previous import needs reconciliation. Continue to verify its record before any new write." : checkStatus ? "Ready to add this enquiry as a new opportunity." : "Review this enquiry. Duplicate status will be checked when you add it.");
+      status(isExisting() ? "Choose a destination using URL, Search, or Recent, then check the record." : recovery ? "A previous import needs reconciliation. Continue to verify its record before any new write." : checkStatus ? "Ready to add this enquiry as a new opportunity." : "Review this enquiry. Duplicate status will be checked when you add it.");
       el("add").textContent = isExisting() ? "Attach email" : recovery ? "Continue / reconcile import" : "Push to Odoo";
       el("add").disabled = isExisting();
     }
   } catch (err) { diagnostic = err.diagnostic || diagnostic; status(err.message, true); }
   finally { finishRequest(requestId, diagnostic); el("check").disabled = false; el("mode").disabled = false; el("checkTarget").disabled = !token; }
-  if (token && isExisting()) await loadRecordTypes();
+  if (token && isExisting() && destinationMethod === "search") await loadRecordTypes();
 }
 el("mode").addEventListener("change", async () => {
   if (activeRequestId) return;
+  showDestinationMethod("url");
   modeUi();await load();
 });
+for (const [index, method] of destinationMethods.entries()) {
+  el(`${method}Tab`).addEventListener("click", () => selectDestinationMethod(method));
+  el(`${method}Tab`).addEventListener("keydown", event => {
+    if (activeRequestId || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0 : event.key === "End" ? destinationMethods.length - 1 : (index + (event.key === "ArrowRight" ? 1 : destinationMethods.length - 1)) % destinationMethods.length;
+    return selectDestinationMethod(destinationMethods[next], true);
+  });
+}
 el("targetUrl").addEventListener("input", () => {
   clearSearchResults();invalidateTarget();
 });
@@ -414,7 +451,7 @@ async function checkTarget() {
     renderActivity(result);
     el("targetPartnerLabel").textContent = target.partnerLabel || "Customer";
     for (const [id,key] of [["targetKind","kind"],["targetName","name"],["targetCustomer","customer"],["targetState","state"]]) el(id).textContent = target[key] || "—";
-    reviewedTarget = target;el("targetPreview").hidden = false;targetReady = true;el("add").disabled = false;
+    reviewedTarget = target;el("targetPreview").hidden = false;el("targetEmpty").hidden = true;targetReady = true;el("add").disabled = false;
     status(`Ready to attach this email to ${target.kind}: ${target.name}.`);
   } catch (err) { el("targetPreview").hidden = true;status(err.message,true); }
   finally {finishRequest(requestId,diagnostic);el("checkTarget").disabled = false;el("mode").disabled = false;el("check").disabled = false;}
@@ -426,7 +463,7 @@ el("recentTargets").addEventListener("change", async () => {
   if (!target) return;
   clearSearchResults();
   el("targetUrl").value = target.url;
-  targetReady = false;reviewedTarget = null;reattachDeleted = false;el("targetPreview").hidden = true;el("add").disabled = true;link(null);
+  invalidateTarget();
   await checkTarget();
 });
 el("add").addEventListener("click", async () => {
@@ -490,7 +527,7 @@ el("add").addEventListener("click", async () => {
       selectionNotice = "The import outcome is unknown. Your attachment choices are locked until you recheck its status.";
     }
     diagnostic = err.diagnostic || diagnostic;
-    status(err.message + (isExisting() ? "\nUse Check record, then Attach email to reconcile this import." : "\nUse Recheck status to reconcile this import."), true);
+    status(err.message + (isExisting() ? "\nUse Check, then Attach email to reconcile this import." : "\nUse Recheck status to reconcile this import."), true);
   }
   finally { finishRequest(requestId, diagnostic); el("check").disabled = false; el("title").disabled = false;el("mode").disabled = false;el("targetUrl").disabled = false;el("checkTarget").disabled = false; if(reimportDeleted || reattachDeleted) el("add").disabled = false; }
 });
@@ -507,6 +544,8 @@ for (const id of ["reviewTab","debugTab"]) el(id).addEventListener("keydown", ev
   el(debugging ? "debugTab" : "reviewTab").focus?.();
 });
 if (params.get("mode") === "existing") el("mode").value = "existing";
+showDestinationMethod("url");
+el("emailDetails").open = true;
 modeUi();
 try { el("removeAttachments").checked = (await browser.storage.local.get("removeAttachments")).removeAttachments === true; }
 catch { /* Keep the default when storage is unavailable. */ }

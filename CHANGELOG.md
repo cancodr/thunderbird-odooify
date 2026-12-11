@@ -1,5 +1,11 @@
 # Change log
 
+## 0.3.1, December 11, 2026
+
+- Organize existing-record selection into underlined URL, Search and Recent desktop tabs, starting on URL with email details expanded and an inline Check button.
+- Preserve draft inputs and the shared checked destination when switching tabs. Keep Recent visible with guidance when no recent destinations exist.
+- Load record types only when Search is first opened; record searches remain explicit actions. Retain destination checks and import/retry safeguards.
+
 ## 0.3.0, December 11, 2026
 
 - Name the extension Odooify, removing the Test suffix, and update the version and release documentation to 0.3.0.
