@@ -1,6 +1,6 @@
 # Odooify privacy policy
 
-Updated December 11, 2026. Applies to Odooify 0.2.6.
+Updated December 11, 2026. Applies to Odooify 0.3.0.
 
 ## Purpose and data access
 

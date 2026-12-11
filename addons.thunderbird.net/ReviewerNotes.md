@@ -1,12 +1,13 @@
-# ATN reviewer notes (draft for a validated release)
+# ATN reviewer notes
 
-Current source version: 0.2.6 local test build. No public listing has been submitted. Confirm and update these notes for the exact candidate before submission.
+Current source version: Odooify 0.3.0. No public listing has been submitted. Confirm and update these notes for the exact submission build, including the live-validation results and private reviewer access arrangements.
 
 Odooify is an independent GPLv2 fork of Joerg Steffens' Odoo Email Connector / thunderbird2odoo v0.7.0 (775902ebc03a346d1cc2d51bbede22411dd703c3). The controller, settings and import workflow were replaced; the JSON-2 API foundation was retained and modified. See LICENSE, NOTICE.txt, ATTRIBUTIONS.md and README.upstream.md. Distinct add-on ID: odoo-mail-link@elkor.net. Repository: https://github.com/cancodr/thunderbird-odooify.
 
-Build with Node.js 22+: node scripts/build.mjs. No npm installation or external build dependencies are needed. It runs syntax and automated checks, then writes a deterministic XPI, complete corresponding-source ZIP and SHA256SUMS.txt to dist/. Runtime JavaScript is readable and not transpiled or minified. Legacy upstream UI/import modules retained in the source archive are excluded from the XPI. See scripts/build.mjs for the runtime allowlist.
+Build with Node.js 22+: node scripts/build.mjs. No npm installation or external build dependencies are needed. It runs syntax and automated checks, then writes deterministic odooify-0.3.0.xpi, odooify-0.3.0-source.zip and SHA256SUMS.txt files to dist/. Runtime JavaScript is readable and not transpiled or minified. Legacy upstream UI/import modules retained in the source archive are excluded from the XPI. See scripts/build.mjs for the runtime allowlist.
 
 Permissions:
+
 - menus: selected-message import actions.
 - messagesRead: selected email metadata/body/attachments and local Message-ID lookups for saved links.
 - messagesUpdate: add the Pushed to Odoo tag after confirmed success, preserving existing tags.
@@ -19,6 +20,6 @@ Runtime traffic is direct JSON-2 HTTPS requests to the configured Odoo origin. H
 
 Functional review needs a disposable Odoo 19 test database with External JSON-2 API access, CRM and whichever additional business models are being tested. Supply a dedicated limited test account and its API key privately through ATN's reviewer channel when required. No credentials belong in these public notes.
 
-Suggested reviewer exercise: configure/test/save the connection and CRM team/stage; review one synthetic incoming email; create an opportunity with a chosen attachment; verify the body/attachment and tag/link; search and check a known existing test record; attach another synthetic email to that destination. Check a completed retry and an intentionally rejected operation. Import writes must only follow the explicit Push to Odoo or Attach email action. Opening reviews and searching can perform read-only requests.
+Suggested reviewer exercise: configure/test/save the connection and CRM team/stage; review one synthetic incoming email; create an opportunity with a chosen attachment; verify the body/attachment and purple Pushed to Odoo tag in the message list's Tags column; use the message-toolbar Open in Odoo action; search and check a known existing test record; attach another synthetic email to that destination. Verify the record picker after deliberately linking one email to multiple records. Check a completed retry and an intentionally rejected operation. Import writes must only follow the explicit Push to Odoo or Attach email action. Opening reviews and searching can perform read-only requests.
 
 Before submission, record exact Thunderbird/Odoo versions, current-build live test results and dedicated reviewer access arrangements in the private submission. Current latest-feature live validation, rendered body/attachment checks, follower behavior and end-to-end reply checks remain outstanding in the development notes. Do not represent mocked tests as live verification.

@@ -1,5 +1,12 @@
 # Change log
 
+## 0.3.0, December 11, 2026
+
+- Name the extension Odooify, removing the Test suffix, and update the version and release documentation to 0.3.0.
+- Build `odooify-0.3.0.xpi` and the matching source archive without a test suffix. Keep the existing add-on ID and local storage keys for in-place upgrades.
+- Document the existing purple Pushed to Odoo status tag in the message list's Tags column and the message-toolbar Open in Odoo action, including its picker for multiple linked records.
+- Retain the import behavior and known live-validation limits. This naming/version update does not submit the add-on to Thunderbird Add-ons or create a GitHub release automatically.
+
 ## 0.2.6 local test build, December 11, 2026
 
 - Search for an existing destination by name or reference inside the attach review. Search common record types together or filter to another persistent chatter model discovered from Odoo.

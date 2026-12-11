@@ -2,7 +2,7 @@
 
 Odooify is a Thunderbird add-on for importing a selected incoming email into Odoo. Create a new CRM opportunity, or choose an existing record and add the email to its chatter without forwarding it.
 
-**Status: version 0.2.6 is a local test build.** It targets Thunderbird 153 ESR and Odoo Online/SaaS 19.3. Broader compatibility testing and Thunderbird Add-ons publication are pending. Evaluate it with harmless messages in a test database first.
+**Version: 0.3.0.** Odooify targets Thunderbird 153 ESR and Odoo Online/SaaS 19.3. Broader compatibility testing and Thunderbird Add-ons publication are pending. Evaluate it with harmless messages in a test database first.
 
 Odooify is an independent **GPL-2.0 fork of [Odoo Email Connector](https://github.com/joergsteffens/thunderbird2odoo)** by Joerg Steffens and upstream contributors. The starting point is upstream `v0.7.0`, commit `775902ebc03a346d1cc2d51bbede22411dd703c3`. See [ATTRIBUTIONS.md](ATTRIBUTIONS.md), [NOTICE.txt](NOTICE.txt), and [LICENSE](LICENSE). The original documentation is preserved in [README.upstream.md](README.upstream.md). No upstream endorsement is implied.
 
@@ -15,7 +15,8 @@ Project repository: [cancodr/thunderbird-odooify](https://github.com/cancodr/thu
 - **Support more than CRM.** Common destinations include quotations/sales orders, purchase orders/RFQs, invoices/bills/journal entries, inventory transfers, contacts, projects, and tasks. Other accessible persistent models with chatter can be discovered through Odoo metadata, including custom models.
 - **Review attachments.** Choose individual files, select all/none, exclude inline images, or remember a Remove attachments preference. See the selected count and total size before importing.
 - **Reconcile interrupted imports.** A persistent local journal records known writes and uncertain outcomes. Unfinished attempts keep their destination and attachment selection locked until reconciled.
-- **Find imported records.** Confirmed imports receive a purple Pushed to Odoo Thunderbird tag. Open in Odoo opens a saved record link or offers a picker when the email has multiple destinations. Recent destinations and a short local history are also available.
+- **See import status in the message list.** A purple **Pushed to Odoo** Thunderbird tag marks confirmed imports. Show Thunderbird's **Tags** column to see this local status flag alongside your messages; existing tags are preserved.
+- **Open imported records.** The email's message-toolbar **Open in Odoo** action opens a saved record link in your default browser, or offers a picker when the email has multiple destinations. Recent destinations and a short local history are also available.
 
 Imports are deliberate, one-email actions. This build does not send mail from Thunderbird, create CRM leads or Helpdesk tickets, ingest the mailbox automatically, or synchronize subsequent conversations. The same email may be deliberately copied to more than one existing record.
 
@@ -43,7 +44,7 @@ No custom Odoo server module is required. API availability depends on the Odoo d
 
 ## Installation and connection
 
-Build an XPI as described below, then use Thunderbird's **Add-ons Manager → Install Add-on From File** to select it. The test extension is named **Odooify (Test)**. Its stable ID, `odoo-mail-link@elkor.net`, is separate from the upstream connector, and the two have separate settings. Disable the original connector while evaluating Odooify to keep their actions distinct.
+Build an XPI as described below, then use Thunderbird's **Add-ons Manager → Install Add-on From File** to select it. The extension is named **Odooify**. Its stable ID, `odoo-mail-link@elkor.net`, is separate from the upstream connector, and the two have separate settings. Existing Odooify profiles keep their settings and import history when updating from earlier versions. Disable the original connector while evaluating Odooify to keep their actions distinct.
 
 In Odooify's Settings, enter the Odoo site's base URL, an optional database name, and the connected user's API key. Enter credentials only in the local settings interface. **Test connection** requests access to that server and identifies the authenticated user. Choose an opportunity sales team and its New stage, then save. Configuration testing and saving make read-only Odoo calls.
 
@@ -57,7 +58,7 @@ For existing records, **Search records** accepts at least two characters of a na
 
 Common search shows up to six matches per type; a filtered search shows up to 30. Refine the query when a limit is reached. Partial search failures are displayed. Searches follow normal Odoo permissions and active-record filtering; archived records can still be checked by URL.
 
-After success, use the resulting link or the email's **Open in Odoo** button. Saved links are local to the configured server/database/user. Viewing a saved link does not query Odoo. The tag records a past successful import rather than continuously checking that the record still exists.
+After success, the email receives the purple **Pushed to Odoo** tag. Show the **Tags** column in Thunderbird's message list to see its import status. Use the resulting link or the message-toolbar **Open in Odoo** action to open the destination in your default browser. When the email has multiple linked records, choose one in the record picker. Saved links are local to the configured server/database/user. Viewing a saved link does not query Odoo. The tag records a past successful import rather than continuously checking that the record still exists.
 
 ## Data and import behavior
 
@@ -98,7 +99,7 @@ Build the extension and its corresponding source archive:
 node scripts/build.mjs
 ```
 
-The build runs checks, then writes `dist/odooify-0.2.6-test.xpi`, `dist/odooify-0.2.6-source.zip`, and `dist/SHA256SUMS.txt`. Archives use fixed ordering and timestamps so unchanged source produces identical packages. Normal builds use committed PNG icons and do not require Windows graphics tools. `npm test` also runs the active checks.
+The build runs checks, then writes `dist/odooify-0.3.0.xpi`, `dist/odooify-0.3.0-source.zip`, and `dist/SHA256SUMS.txt`. Archives use fixed ordering and timestamps so unchanged source produces identical packages. Normal builds use committed PNG icons and do not require Windows graphics tools. `npm test` also runs the active checks.
 
 The active runtime is listed explicitly in `scripts/build.mjs`. Import logic is in `lib/opportunityImport.js`, MIME handling in `lib/thunderbirdMail.js`, destination validation/search in `lib/recordTargets.js` and `lib/recordSearch.js`, and request pacing in `lib/requestScheduler.js`. Historical UI tests under `test/upstream/` are excluded from the active suite; some legacy helper tests remain active.
 

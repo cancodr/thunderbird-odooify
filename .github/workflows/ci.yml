@@ -27,7 +27,7 @@ jobs:
         run: node scripts/build.mjs
       - uses: actions/upload-artifact@v5
         with:
-          name: odooify-test-build
+          name: odooify-build
           if-no-files-found: error
           path: |
             dist/*.xpi

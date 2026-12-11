@@ -1,7 +1,7 @@
 {
   "name": "odooify",
-  "version": "0.2.6",
-  "description": "Odooify local test add-on for Thunderbird 153 ESR and Odoo 19.3",
+  "version": "0.3.0",
+  "description": "Odooify add-on for Thunderbird 153 ESR and Odoo 19.3",
   "license": "GPL-2.0-only",
   "repository": {
     "type": "git",

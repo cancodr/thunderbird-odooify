@@ -1,18 +1,20 @@
 <!-- Odooify listing, replaced December 11, 2026. GPL-2.0; see LICENSE. -->
 <p><strong>Odooify</strong> brings a selected Thunderbird email into your Odoo workflow. Create a new CRM opportunity or deliberately attach the email to an existing record, with a destination preview and a choice of attachments.</p>
-<p><strong>Current repository version 0.2.6 is a local test build. This is proposed listing text for a validated public release.</strong></p>
+<p><strong>Version 0.3.0.</strong> Development targets Thunderbird 153 ESR and Odoo Online/SaaS 19.3. See the source repository for current validation limits.</p>
 <h3>Features</h3>
 <ul>
 <li>Review the original sender, reply contact, date, opportunity owner, sales team and initial stage before importing.</li>
 <li>Attach an email to a checked Odoo record using a name/reference search, a pasted internal Odoo URL, or a recent destination.</li>
 <li>Choose attachments individually, exclude inline images, or remember a preference to remove attachments from imports.</li>
 <li>Keep local import history and reconcile interrupted imports without automatically repeating an uncertain write.</li>
-<li>Mark successful imports with a purple Pushed to Odoo tag and open saved record links from the message toolbar.</li>
+<li>See successful imports marked with a purple Pushed to Odoo status tag in Thunderbird's message list using the Tags column. Existing tags are preserved.</li>
+<li>Use the message-toolbar Open in Odoo action to open a saved record in your default browser, with a record picker when the email has multiple linked destinations.</li>
 </ul>
 <h3>Requirements and scope</h3>
 <p>Thunderbird 153 or later and an Odoo 19 server with External JSON-2 API access enabled for your account. Development targets Thunderbird 153 ESR on Windows and Odoo Online/SaaS 19.3; other environments require validation. Your Odoo account needs the appropriate model and record permissions. Odoo's own subscription/API-access requirements apply.</p>
 <p>CRM opportunities are assigned to the connected Odoo user. Existing-record support includes accessible persistent records with chatter, such as sales, purchases, accounting, inventory, contacts, projects, tasks and compatible custom models. Availability depends on installed Odoo apps and account permissions.</p>
-<p>Imports are deliberate, one email at a time. There is no automatic mailbox sync, Helpdesk ticket creation, or sending mail from Thunderbird. The imported body is a readable representation, rather than a full original MIME archive. Selected attachments are limited to 25 MiB in total. Concurrent imports from separate Thunderbird profiles can create duplicate copies. Server-specific automations may run when a message is posted.</p>
+<p>Imports are deliberate, one email at a time. There is no automatic mailbox sync, Helpdesk ticket creation, or sending mail from Thunderbird. The imported body is a readable representation, rather than a full original MIME archive. The readable body and attachments are limited to 25 MiB combined. Concurrent imports from separate Thunderbird profiles can create duplicate copies. Server-specific automations may run when a message is posted.</p>
+<p>Automated tests use mocked services. Limited manual trials confirmed opportunity, invoice and quotation imports in earlier builds; current search and broader model support, rendered content and attachment downloads, notification effects, and reply threading still need wider live validation.</p>
 <h3>Data and privacy</h3>
 <p>The add-on reads a selected email to prepare the review and sends its content, metadata and chosen attachments directly to the Odoo server you configure only when you commit an import. Connection tests, destination checks, searches and status checks also contact that server. It stores the API key, configuration, original Message-ID/account mappings, import state, selections, content fingerprints, recent destinations and record links locally in Thunderbird. Display history includes email subjects. It does not store local copies of email bodies or attachment payloads and has no developer telemetry or analytics.</p>
 <p>Viewing an email uses local saved links without contacting Odoo and may restore its successful-import tag. Normal updates retain local settings/history. Uninstalling removes extension storage; existing Odoo records and Thunderbird tags may remain. See the full privacy policy in the listing.</p>

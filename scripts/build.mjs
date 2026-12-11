@@ -63,7 +63,7 @@ function sourceFiles(dir = "") {
 }
 mkdirSync(resolve(root, "dist"), { recursive: true });
 const hashes = [];
-for (const [name, files] of [[`odooify-${manifest.version}-test.xpi`, runtime], [`odooify-${manifest.version}-source.zip`, sourceFiles()]]) {
+for (const [name, files] of [[`odooify-${manifest.version}.xpi`, runtime], [`odooify-${manifest.version}-source.zip`, sourceFiles()]]) {
   const data = zip(files);
   writeFileSync(resolve(root, "dist", name), data);
   hashes.push(`${createHash("sha256").update(data).digest("hex")}  ${name}`);
