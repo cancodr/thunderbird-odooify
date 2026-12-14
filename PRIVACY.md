@@ -1,6 +1,6 @@
 # Odooify privacy policy
 
-Updated December 11, 2026. Applies to Odooify 0.3.2.
+Updated December 11, 2026. Applies to Odooify 0.3.4.
 
 ## Purpose and data access
 
@@ -16,7 +16,7 @@ The add-on requests access to the configured server origin. HTTPS is required ex
 
 ## Local storage and retention
 
-Thunderbird extension storage keeps your Odoo URL, optional database name, API key, connected account identity, sales-team/stage choices and local preferences. The API key is stored in storage.local, without a separate password vault.
+Thunderbird extension storage keeps your Odoo URL, optional address aliases and database name, API key, connected account identity, sales-team/stage choices and local preferences. Aliases are used to recognize pasted record links; requests use the primary Odoo URL. The API key is stored in storage.local, without a separate password vault.
 
 The add-on also stores account-scoped original Message-IDs, content fingerprints, attachment selections, destination URLs, record and attachment identifiers, opportunity titles, timestamps and import/retry state. Fingerprints are hashes calculated from email content; the email body and attachment payloads are not saved in this local history. The display history contains up to 50 import attempts, including subjects and outcomes; recent destinations contain up to 10 records. Saved record links and reconciliation journals persist independently of the display history so updates and interrupted imports can be reconciled.
 

@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createFakeBrowser, settle } from "./helpers/fakeBrowser.js";
 import { documentFromHtml } from "./helpers/fakeDom.js";
+import { normalizeOdooAddress, normalizeOdooAlias } from "../lib/odooAddress.js";
 
 const html = readFileSync(new URL("../options.html", import.meta.url), "utf8");
-const script = readFileSync(new URL("../options.js", import.meta.url), "utf8");
-const config = { url: "https://example.odoo.com", apikey: "local-test-key", db: null };
+const script = readFileSync(new URL("../options.js", import.meta.url), "utf8")
+  .replace(/^import .* from "\.\/lib\/odooAddress\.js";\r?\n/m, "");
+const config = { url: "https://example.odoo.com", urlAlias: "", apikey: "local-test-key", db: null };
 const details = {
   ok: true,
   uid: 27,
@@ -27,14 +29,14 @@ function openOptions(storage = {}, handler = async (message) => message.action =
   const permissionRequests = [];
   fake.browser.permissions.request = async (request) => { permissionRequests.push(request); return true; };
   const document = documentFromHtml(html);
-  const context = vm.createContext({ browser: fake.browser, document, URL });
+  const context = vm.createContext({ browser: fake.browser, document, URL, normalizeOdooAddress, normalizeOdooAlias });
   vm.runInContext(script, context);
   return { ...fake, el: (id) => document.getElementById(id), permissionRequests };
 }
 
 async function connect(page, values = config) {
   await settle();
-  for (const name of ["url", "db", "apikey"]) page.el(name).value = values[name] || "";
+  for (const name of ["url", "urlAlias", "db", "apikey"]) page.el(name).value = values[name] || "";
   await page.el("url").dispatch("input");
   await page.el("test").click();
 }
@@ -90,6 +92,87 @@ test("connection testing normalizes an Odoo page URL and requests only that orig
   assert.equal(page.el("url").value, config.url);
   assert.equal(page.el("assignedUser").textContent, "Assigned to: Paul Korzycki");
   assert.equal(page.el("save").disabled, false);
+});
+
+test("an optional alias restores, normalizes and saves without requesting access to it", async () => {
+  const page = openOptions({ ...config, urlAlias: "https://hub.elkor.net", crmTeamId: 7, crmStageId: 8 });
+  await settle();
+  assert.equal(page.el("urlAlias").value, "https://hub.elkor.net");
+  assert.deepEqual(page.sentMessages, []);
+  await connect(page, { ...config, urlAlias: " https://HUB.elkor.net/odoo/ " });
+  assert.equal(page.el("urlAlias").value, "https://hub.elkor.net");
+  assert.deepEqual(JSON.parse(JSON.stringify(page.permissionRequests)), [{ origins: [config.url + "/*"] }]);
+  await page.el("settings").dispatch("submit");
+  assert.deepEqual(page.sentMessages.at(-1), { action: "saveConfig", config: {
+    ...config, urlAlias: "https://hub.elkor.net", crmTeamId: 7, crmStageId: 8,
+  } });
+});
+
+test("comma-separated aliases restore, normalize and save with primary-only permissions", async () => {
+  const aliases = "https://hub.elkor.net, https://portal.elkor.net, https://office.elkor.net";
+  const page = openOptions({ ...config, urlAlias: aliases, crmTeamId: 7, crmStageId: 8 });
+  await settle();
+  assert.equal(page.el("urlAlias").value, aliases);
+  assert.deepEqual(page.sentMessages, []);
+  await connect(page, { ...config, urlAlias: " https://HUB.elkor.net/odoo/, https://portal.elkor.net/, , https://office.elkor.net, https://hub.elkor.net, " });
+  assert.equal(page.el("urlAlias").value, aliases);
+  assert.equal(page.el("save").disabled, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.permissionRequests)), [{ origins: [config.url + "/*"] }]);
+  await page.el("settings").dispatch("submit");
+  assert.deepEqual(page.sentMessages.at(-1), { action: "saveConfig", config: {
+    ...config, urlAlias: aliases, crmTeamId: 7, crmStageId: 8,
+  } });
+});
+
+test("one invalid alias in a list blocks testing before requesting site access", async () => {
+  const page = openOptions();
+  await connect(page, { ...config, urlAlias: "https://hub.elkor.net, http://portal.elkor.net, https://office.elkor.net" });
+  assert.deepEqual(page.permissionRequests, []);
+  assert.deepEqual(page.sentMessages, []);
+  assert.equal(page.el("save").disabled, true);
+  assert.match(page.el("testStatus").textContent, /HTTPS Odoo address alias/);
+});
+
+test("changing or removing the alias invalidates a connection test and can be saved after retesting", async () => {
+  const page = openOptions();
+  await connect(page, { ...config, urlAlias: "https://hub.elkor.net" });
+  page.el("urlAlias").value = "";
+  await page.el("urlAlias").dispatch("input");
+  assert.equal(page.el("save").disabled, true);
+  await page.el("settings").dispatch("submit");
+  assert.equal(page.sentMessages.length, 1);
+  await page.el("test").click();
+  await page.el("settings").dispatch("submit");
+  assert.equal(page.sentMessages.at(-1).config.urlAlias, "");
+});
+
+test("invalid alias addresses fail before permission requests or Odoo calls", async () => {
+  for (const urlAlias of ["hub.elkor.net", "http://hub.elkor.net", "https://user:secret@hub.elkor.net", "https://hub.elkor.net/odoo/sales/1", "https://hub.elkor.net?db=other", "https://hub.elkor.net/#record"]) {
+    const page = openOptions();
+    await connect(page, { ...config, urlAlias });
+    assert.deepEqual(page.permissionRequests, []);
+    assert.deepEqual(page.sentMessages, []);
+    assert.equal(page.el("save").disabled, true);
+    assert.match(page.el("testStatus").textContent, /Odoo address alias/);
+  }
+});
+
+test("an alias edit during connection testing cannot validate stale settings", async () => {
+  let finish;
+  const page = openOptions({}, () => new Promise(resolve => { finish = resolve; }));
+  await settle();
+  page.el("url").value = config.url;
+  page.el("apikey").value = config.apikey;
+  const testing = page.el("test").click();
+  await settle();
+  assert.equal(page.el("urlAlias").disabled, true);
+  page.el("urlAlias").value = "https://hub.elkor.net";
+  await page.el("urlAlias").dispatch("input");
+  finish(details);
+  await testing;
+  assert.equal(page.el("save").disabled, true);
+  assert.equal(page.el("urlAlias").disabled, false);
+  assert.match(page.el("testStatus").textContent, /settings changed/);
 });
 
 test("only common stages and stages for the chosen sales team are offered", async () => {

@@ -1,10 +1,10 @@
 # ATN reviewer notes
 
-Current source version: Odooify 0.3.2. No public listing has been submitted. Confirm and update these notes for the exact submission build, including the live-validation results and private reviewer access arrangements.
+Current source version: Odooify 0.3.4. No public listing has been submitted. Confirm and update these notes for the exact submission build, including the live-validation results and private reviewer access arrangements.
 
 Odooify is an independent GPLv2 fork of Joerg Steffens' Odoo Email Connector / thunderbird2odoo v0.7.0 (775902ebc03a346d1cc2d51bbede22411dd703c3). The controller, settings and import workflow were replaced; the JSON-2 API foundation was retained and modified. See LICENSE, NOTICE.txt, ATTRIBUTIONS.md and README.upstream.md. Distinct add-on ID: odoo-mail-link@elkor.net. Repository: https://github.com/cancodr/thunderbird-odooify.
 
-Build with Node.js 22+: node scripts/build.mjs. No npm installation or external build dependencies are needed. It runs syntax and automated checks, then writes deterministic odooify-0.3.2.xpi, odooify-0.3.2-source.zip and SHA256SUMS.txt files to dist/. Runtime JavaScript is readable and not transpiled or minified. Legacy upstream UI/import modules retained in the source archive are excluded from the XPI. See scripts/build.mjs for the runtime allowlist.
+Build with Node.js 22+: node scripts/build.mjs. No npm installation or external build dependencies are needed. It runs syntax and automated checks, then writes deterministic odooify-0.3.4.xpi, odooify-0.3.4-source.zip and SHA256SUMS.txt files to dist/. Runtime JavaScript is readable and not transpiled or minified. Legacy upstream UI/import modules retained in the source archive are excluded from the XPI. See scripts/build.mjs for the runtime allowlist.
 
 Permissions:
 
@@ -17,6 +17,8 @@ Permissions:
 - optional host access: granted at connection setup for the configured Odoo origin. Arbitrary Odoo hostnames are supported, so the optional pattern is broad, but the request is scoped to the chosen origin.
 
 Runtime traffic is direct JSON-2 HTTPS requests to the configured Odoo origin. HTTP is accepted only for localhost development. The add-on has no developer backend, telemetry, remote executable code or automatic mailbox sync. Full local data and retention details are in PRIVACY.md and PrivacyPolicy.html.
+
+Settings accepts optional comma-separated aliases for the same database. Each address is validated and normalized; duplicate and empty entries are removed. Existing single-alias settings remain valid. Aliases only identify pasted record links: host permissions, API traffic and generated record links continue to use the primary origin. Check links from each alias and rejection of unrelated domains, and confirm saved alias changes invalidate open import reviews. Review compact Settings at wide and narrow window sizes; current-build live validation of these additions remains pending.
 
 Functional review needs a disposable Odoo 19 test database with External JSON-2 API access, CRM and whichever additional business models are being tested. Supply a dedicated limited test account and its API key privately through ATN's reviewer channel when required. No credentials belong in these public notes.
 

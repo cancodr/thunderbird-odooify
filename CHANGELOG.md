@@ -1,5 +1,17 @@
 # Change log
 
+## 0.3.4, December 11, 2026
+
+- Accept multiple Odoo address aliases separated by commas. Normalize and deduplicate addresses, preserve existing single-alias settings, and validate every entry before testing or saving.
+- Compact Settings with reduced padding, tighter field spacing, inline version text and side-by-side sales team/stage controls on wider windows. Empty status messages no longer reserve extra space.
+- Keep API requests, permissions, saved links and account history tied to the primary address. Retain exact-domain and database checks for every alias.
+
+## 0.3.3, December 11, 2026
+
+- Add an optional Odoo address alias in Settings for another domain serving the same database. Accept internal record links from either the primary address or the saved alias.
+- Keep connection permissions, API requests, generated links and account history tied to the primary Odoo address. Apply the existing record and database checks to alias links, and invalidate open reviews when the alias changes.
+- Verify alias settings, URL validation and existing-record previews with automated regressions. Live Thunderbird/Odoo validation remains pending.
+
 ## 0.3.2, December 11, 2026
 
 - Remove the redundant URL hint beneath the record URL field. Preserve the status panel's reserved height and layout.

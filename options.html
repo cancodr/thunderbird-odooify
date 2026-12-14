@@ -6,35 +6,42 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Odooify | Settings</title>
     <style>
-      :root { color-scheme: light dark; font: 15px/1.55 system-ui, sans-serif; }
-      body { margin: 0 auto; max-width: 44rem; padding: 2.5rem 1.5rem; }
-      h1 { font-size: 1.65rem; line-height: 1.2; margin: 0 0 .4rem; }
-      h2 { font-size: 1.1rem; margin: 0 0 1rem; }
-      p { margin: .5rem 0 1rem; }
+      :root { color-scheme: light dark; font: 15px/1.4 system-ui, sans-serif; }
+      body { margin: 0 auto; max-width: 48rem; padding: 1.2rem; }
+      .page-heading { display: flex; align-items: center; gap: .7rem; }
+      h1 { font-size: 1.6rem; line-height: 1.2; margin: 0; }
+      h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+      p { margin: .35rem 0 .55rem; }
       .muted { color: light-dark(#535e65, #b8c2c8); font-size: .9rem; }
-      .build { display: inline-block; padding: .15rem .6rem; margin-bottom: .8rem; border-radius: 1rem; background: light-dark(#e8f2ed, #223d30); font-size: .78rem; }
-      fieldset { border: 1px solid light-dark(#d4dcda, #56625c); border-radius: .65rem; margin: 1.5rem 0; padding: 1.3rem; min-width: 0; }
-      label { display: block; font-weight: 600; margin-top: 1rem; }
+      .build { display: inline-block; padding: .1rem .5rem; border-radius: 1rem; background: light-dark(#e8f2ed, #223d30); font-size: .78rem; }
+      fieldset { border: 1px solid light-dark(#d4dcda, #56625c); border-radius: .55rem; margin: .85rem 0; padding: .9rem; min-width: 0; }
+      label { display: block; font-weight: 600; margin-top: .55rem; }
       label:first-of-type { margin-top: 0; }
       input, select, button { font: inherit; }
-      input, select { box-sizing: border-box; width: 100%; padding: .6rem .7rem; margin-top: .3rem; border: 1px solid light-dark(#aebcb5, #697a71); border-radius: .35rem; }
+      input, select { box-sizing: border-box; width: 100%; min-width: 0; padding: .38rem .6rem; margin-top: .2rem; border: 1px solid light-dark(#aebcb5, #697a71); border-radius: .3rem; }
+      .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; }
+      .field-row > div { min-width: 0; }
       .checkbox { display: flex; gap: .6rem; align-items: center; }
       .checkbox input { width: auto; margin: 0; }
       input:focus, select:focus, button:focus-visible { outline: 2px solid #287d56; outline-offset: 2px; }
-      button { cursor: pointer; padding: .55rem 1rem; border: 1px solid light-dark(#aebcb5, #697a71); border-radius: .35rem; }
+      button { cursor: pointer; padding: .4rem .8rem; border: 1px solid light-dark(#aebcb5, #697a71); border-radius: .3rem; }
       button:disabled { cursor: default; opacity: .55; }
       #save { background: #236b49; border-color: #236b49; color: #fff; }
-      #test { margin-top: .7rem; }
-      #testStatus, #status, #destinationNote, #debuggingStatus { white-space: pre-line; overflow-wrap: anywhere; min-height: 1.5em; margin: .7rem 0 0; }
+      #test { margin-top: .55rem; }
+      #testStatus, #status, #destinationNote, #debuggingStatus { white-space: pre-line; overflow-wrap: anywhere; margin: .4rem 0 0; }
+      #testStatus:empty, #status:empty, #debuggingStatus:empty { margin: 0; }
       .error { color: light-dark(#a32c26, #ffb4ae); }
       .success { color: light-dark(#236b49, #a2d8b8); }
-      #assignedUser { padding: .7rem .8rem; border-radius: .35rem; background: light-dark(#eff3f1, #26332b); }
-      footer { margin-top: 2rem; border-top: 1px solid light-dark(#d4dcda, #56625c); padding-top: 1rem; }
+      #assignedUser { padding: .45rem .6rem; border-radius: .3rem; background: light-dark(#eff3f1, #26332b); }
+      footer { margin-top: 1rem; border-top: 1px solid light-dark(#d4dcda, #56625c); padding-top: .6rem; }
+      @media (max-width: 34rem) {
+        body { padding: .8rem; }
+        .field-row { grid-template-columns: 1fr; gap: .55rem; }
+      }
     </style>
   </head>
   <body>
-    <span class="build">Version 0.3.2</span>
-    <h1>Odooify</h1>
+    <div class="page-heading"><h1>Odooify</h1><span class="build">Version 0.3.4</span></div>
     <p class="muted">Add a selected Thunderbird email to your CRM, then continue the conversation in Odoo.</p>
 
     <form id="settings">
@@ -42,9 +49,12 @@
         <h2>Connect to Odoo</h2>
         <label for="url">Odoo address</label>
         <input id="url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://your-database.odoo.com" disabled />
+        <label for="urlAlias">Odoo address aliases <span class="muted">(optional)</span></label>
+        <input id="urlAlias" type="text" autocomplete="off" spellcheck="false" placeholder="https://hub.elkor.net, https://odoo.example.com" aria-describedby="urlAliasHint" disabled />
+        <p id="urlAliasHint" class="muted">Comma-separated addresses for the same database. Connections use the Odoo address above.</p>
         <label for="apikey">Your Odoo API key</label>
         <input id="apikey" type="password" required autocomplete="off" spellcheck="false" disabled />
-        <p class="muted">Use a key belonging to your own Odoo account. Opportunities will be assigned to that account.</p>
+        <p class="muted">Use your own API key. New opportunities are assigned to your account.</p>
         <label for="db">Database name <span class="muted">(optional)</span></label>
         <input id="db" type="text" autocomplete="off" spellcheck="false" disabled />
         <button id="test" type="button" disabled>Test connection</button>
@@ -54,17 +64,23 @@
       <fieldset>
         <h2>New opportunities</h2>
         <p id="assignedUser">Test the connection to identify your Odoo account.</p>
-        <label for="crmTeamId">Sales team</label>
-        <select id="crmTeamId" disabled><option value="">Test the connection first</option></select>
-        <label for="crmStageId">Initial stage</label>
-        <select id="crmStageId" disabled><option value="">Test the connection first</option></select>
+        <div class="field-row">
+          <div>
+            <label for="crmTeamId">Sales team</label>
+            <select id="crmTeamId" disabled><option value="">Test the connection first</option></select>
+          </div>
+          <div>
+            <label for="crmStageId">Initial stage</label>
+            <select id="crmStageId" disabled><option value="">Test the connection first</option></select>
+          </div>
+        </div>
         <p id="destinationNote" class="muted">Choose the team that handles your enquiries and its New stage.</p>
       </fieldset>
 
       <fieldset>
         <h2>Debugging</h2>
         <label class="checkbox" for="enableDebugging"><input id="enableDebugging" type="checkbox" disabled />Enable the Debugging tab</label>
-        <p class="muted">Show request timings in a separate tab of new push windows. This preference saves immediately and does not change your Odoo connection.</p>
+        <p class="muted">Show request timings in new push windows. Saves immediately.</p>
         <p id="debuggingStatus" role="status" aria-live="polite"></p>
       </fieldset>
 

@@ -1,7 +1,7 @@
 // Elkor connection performance and safety tests, added 2026-12-07. GPL-2.0.
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { connectionDetails, currentDestination } from "../lib/crmConfig.js";
+import { connectionDetails, currentDestination, validateConfig, accountScope } from "../lib/crmConfig.js";
 
 const cfg = {
   url: "https://odoo.example.invalid", db: "test-db", apikey: "local-test-key",
@@ -11,6 +11,47 @@ const team = { id: 3, name: "Sales", use_opportunities: true, active: true };
 const stage = { id: 7, name: "New", team_ids: [3] };
 const realFetch = globalThis.fetch;
 const realDebug = console.debug;
+
+test("an optional Odoo address alias normalizes without changing the account scope", () => {
+  const originalScope = accountScope(cfg, cfg.connectionUid);
+  for (const urlAlias of [" https://HUB.ELKOR.NET/ ", "https://hub.elkor.net/odoo", "https://hub.elkor.net/odoo/"]) {
+    const validated = validateConfig({ ...cfg, urlAlias });
+    assert.equal(validated.urlAlias, "https://hub.elkor.net");
+    assert.equal(validated.url, cfg.url);
+    assert.equal(accountScope(validated, validated.connectionUid), originalScope);
+  }
+  for (const urlAlias of [undefined, null, "", "   "]) {
+    assert.equal(validateConfig({ ...cfg, urlAlias }).urlAlias, "");
+  }
+  assert.equal(validateConfig({ ...cfg, urlAlias: "http://localhost:8069/odoo" }).urlAlias, "http://localhost:8069");
+});
+
+test("comma-separated Odoo aliases normalize, deduplicate and retain the existing account scope", () => {
+  const validated = validateConfig({ ...cfg,
+    urlAlias: " https://HUB.elkor.net/odoo/ , , https://portal.elkor.net/, https://hub.elkor.net, https://office.elkor.net/odoo, ",
+  });
+  assert.equal(validated.urlAlias, "https://hub.elkor.net, https://portal.elkor.net, https://office.elkor.net");
+  assert.equal(validated.url, cfg.url);
+  assert.equal(accountScope(validated, validated.connectionUid), accountScope(cfg, cfg.connectionUid));
+  assert.equal(validateConfig({ ...cfg, urlAlias: ", ," }).urlAlias, "");
+  assert.equal(validateConfig({ ...cfg, urlAlias: "https://hub.elkor.net" }).urlAlias, "https://hub.elkor.net");
+});
+
+test("one unsafe address rejects the whole comma-separated alias list", () => {
+  for (const invalid of ["not a URL", "http://portal.elkor.net", "https://user:password@portal.elkor.net", "https://portal.elkor.net/odoo/sale.order/703", "https://portal.elkor.net/?db=another"]) {
+    assert.throws(() => validateConfig({ ...cfg, urlAlias: `https://hub.elkor.net, ${invalid}, https://office.elkor.net` }), undefined, invalid);
+  }
+});
+
+test("invalid or unsafe address aliases are rejected before connecting", () => {
+  for (const urlAlias of [
+    "hub.elkor.net", "not a URL", "http://hub.elkor.net", "ftp://hub.elkor.net",
+    "https://user:password@hub.elkor.net", "https://hub.elkor.net/odoo/sale.order/703",
+    "https://hub.elkor.net/?db=another", "https://hub.elkor.net/#model=sale.order",
+  ]) {
+    assert.throws(() => validateConfig({ ...cfg, urlAlias }), undefined, urlAlias);
+  }
+});
 
 afterEach(() => {
   globalThis.fetch = realFetch;

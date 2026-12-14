@@ -9,7 +9,7 @@ const result = spawnSync(process.execPath, ["scripts/check.mjs"], { cwd: root, s
 if (result.status !== 0) process.exit(result.status || 1);
 const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
 const runtime = ["manifest.json", "background.js", "options.html", "options.js", "import.html", "import.js", "messageLinks.html", "messageLinks.js", "LICENSE", "NOTICE.txt", "ATTRIBUTIONS.md", "PRIVACY.md", "README.md", "CHANGELOG.md",
-  ...["odooClient.js", "crmConfig.js", "thunderbirdMail.js", "opportunityImport.js", "requestScheduler.js", "recordTargets.js", "recordSearch.js", "importReviewState.js", "messageLinks.js", "messageIndicators.js"].map(f => `lib/${f}`),
+  ...["odooClient.js", "odooAddress.js", "crmConfig.js", "thunderbirdMail.js", "opportunityImport.js", "requestScheduler.js", "recordTargets.js", "recordSearch.js", "importReviewState.js", "messageLinks.js", "messageIndicators.js"].map(f => `lib/${f}`),
   ...readdirSync(resolve(root, "icons")).filter(f => /^odooify-(16|32|48|96|128)\.png$/.test(f)).map(f => `icons/${f}`)];
 function crc32(buffer) {
   let crc = 0xffffffff;

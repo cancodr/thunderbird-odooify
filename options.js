@@ -1,8 +1,9 @@
 // Elkor fork: CRM connection and opportunity settings, changed 2026-12-04.
 // Based on Odoo Email Connector by Joerg Steffens; GPL-2.0 (see LICENSE).
+import { normalizeOdooAddress, normalizeOdooAlias } from "./lib/odooAddress.js";
 
 const ui = Object.fromEntries([
-  "settings", "url", "db", "apikey", "test", "testStatus", "save", "status",
+  "settings", "url", "urlAlias", "db", "apikey", "test", "testStatus", "save", "status",
   "assignedUser", "crmTeamId", "crmStageId", "destinationNote",
   "enableDebugging", "debuggingStatus", "saveHint",
 ].map((id) => [id, document.getElementById(id)]));
@@ -26,22 +27,13 @@ function positiveId(value) {
 function connectionConfig() {
   const value = ui.url.value.trim();
   if (!value || !ui.apikey.value.trim()) throw new Error("Odoo address and API key are required.");
-  let parsed;
-  try { parsed = new URL(value); }
-  catch { throw new Error("Enter a complete Odoo address, such as https://your-database.odoo.com."); }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
-    throw new Error("Use an HTTPS Odoo address. HTTP is allowed only for a local development server.");
-  }
-  if (parsed.username || parsed.password || !["", "/", "/odoo", "/odoo/"].includes(parsed.pathname)) {
-    throw new Error("Use the Odoo site's base address, without credentials or a record path.");
-  }
-  return { url: parsed.origin, db: ui.db.value.trim() || null, apikey: ui.apikey.value.trim() };
+  return { url: normalizeOdooAddress(value), urlAlias: normalizeOdooAlias(ui.urlAlias.value),
+    db: ui.db.value.trim() || null, apikey: ui.apikey.value.trim() };
 }
 
 function key(config) {
   // In-memory comparison only. This value is never logged or persisted.
-  return JSON.stringify([config.url, config.db, config.apikey]);
+  return JSON.stringify([config.url, config.urlAlias || "", config.db, config.apikey]);
 }
 
 function currentKey() {
@@ -56,7 +48,7 @@ function selectionValid() {
 }
 
 function refreshControls() {
-  for (const name of ["url", "db", "apikey", "test"]) ui[name].disabled = !ready || busy;
+  for (const name of ["url", "urlAlias", "db", "apikey", "test"]) ui[name].disabled = !ready || busy;
   const validated = validation && validation.key === currentKey();
   ui.crmTeamId.disabled = busy || !validated || !teams.length;
   ui.crmStageId.disabled = busy || !validated || !availableStages(positiveId(ui.crmTeamId.value)).length;
@@ -121,7 +113,7 @@ function invalidate() {
   refreshControls();
 }
 
-for (const name of ["url", "db", "apikey"]) ui[name].addEventListener("input", invalidate);
+for (const name of ["url", "urlAlias", "db", "apikey"]) ui[name].addEventListener("input", invalidate);
 ui.crmTeamId.addEventListener("change", () => { ui.status.textContent = ""; fillStages(); });
 ui.crmStageId.addEventListener("change", () => { ui.status.textContent = ""; refreshControls(); });
 ui.enableDebugging.addEventListener("change", async () => {
@@ -153,6 +145,7 @@ ui.test.addEventListener("click", async () => {
     const config = connectionConfig();
     const testedKey = key(config);
     ui.url.value = config.url;
+    ui.urlAlias.value = config.urlAlias;
     // Request only this origin, directly from the user's button click.
     const granted = await browser.permissions.request({ origins: [config.url + "/*"] });
     if (!granted) throw new Error("Allow access to this Odoo site to test the connection.");
@@ -214,9 +207,10 @@ ui.settings.addEventListener("submit", async (event) => {
 (async () => {
   try {
     restored = await browser.storage.local.get([
-      "url", "db", "apikey", "crmTeamId", "crmStageId", "connectionUid", "connectionUserName", "enableDebugging",
+      "url", "urlAlias", "db", "apikey", "crmTeamId", "crmStageId", "connectionUid", "connectionUserName", "enableDebugging",
     ]);
     ui.url.value = restored.url || "";
+    ui.urlAlias.value = restored.urlAlias || "";
     ui.db.value = restored.db || "";
     ui.apikey.value = restored.apikey || "";
     savedDebugging = restored.enableDebugging === true;

@@ -226,6 +226,24 @@ test("saving settings binds them to the authenticated account rather than a supp
   assert.equal(writes(fb).length, 0, "connection setup performs only remote reads");
 });
 
+test("saving settings preserves one alias, persists multiple normalized aliases and clears removed aliases", async () => {
+  const fb = await loadBackground();
+  let result = await fb.handle({ action: "saveConfig", config: { ...CONFIG, urlAlias: "https://hub.example.invalid/odoo/" } });
+  assert.deepEqual(result, { ok: true });
+  assert.equal(fb.storage.urlAlias, "https://hub.example.invalid");
+  result = await fb.handle({ action: "saveConfig", config: { ...CONFIG,
+    urlAlias: " https://HUB.example.invalid/odoo/ , https://portal.example.invalid/ , https://hub.example.invalid, ",
+  } });
+  assert.deepEqual(result, { ok: true });
+  assert.equal(fb.storage.urlAlias, "https://hub.example.invalid, https://portal.example.invalid");
+  result = await fb.handle({ action: "saveConfig", config: { ...CONFIG, urlAlias: "" } });
+  assert.deepEqual(result, { ok: true });
+  assert.equal(fb.storage.urlAlias, "");
+  assert.ok(fb.permissions.every(request => JSON.stringify(request) === JSON.stringify({ origins: [`${CONFIG.url}/*`] })));
+  assert.ok(fb.requests.every(request => request.url.startsWith(`${CONFIG.url}/json/2/`)));
+  assert.equal(writes(fb).length, 0);
+});
+
 test("invalid and expired review tokens perform no remote writes", async () => {
   const fb = await loadBackground();
   const invalid = await fb.handle({ action: "importOpportunity", token: "unknown", title: "Enquiry" });
@@ -522,8 +540,52 @@ test("a pasted URL from another server never directs requests or writes to it",a
  const fb=await loadBackground();
  const prepared=await fb.handle({action:'prepareImport',messageId:1,mode:'existing'});
  const result=await fb.handle({action:'checkRecordTarget',token:prepared.token,url:'https://other.odoo.com/odoo/sales/703'});
- assert.equal(result.ok,false);assert.match(result.error,/configured Odoo server/);assert.equal(writes(fb).length,0);
+ assert.equal(result.ok,false);assert.match(result.error,/configured Odoo address or one of its saved aliases/);assert.equal(writes(fb).length,0);
  assert.ok(fb.requests.every(r=>r.url.startsWith(CONFIG.url+'/json/2/')));
+});
+
+test("a second Odoo alias URL previews its record through the primary server", async () => {
+  const urlAlias = "https://hub.example.invalid, https://portal.example.invalid";
+  const fb = await loadBackground({ storage: { ...CONFIG, urlAlias }, routes: {
+    "sale.order/read": body => {
+      assert.deepEqual(body.ids, [703]);
+      return [{ id: 703, name: "S00703", partner_id: [9, "Example customer"], state: "draft" }];
+    },
+  } });
+  const prepared = await fb.handle({ action: "prepareImport", messageId: 1, mode: "existing" });
+  assert.equal(prepared.ok, true, prepared.error);
+  const result = await fb.handle({ action: "checkRecordTarget", token: prepared.token, url: "https://portal.example.invalid/odoo/sale.order/703" });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.target.name, "S00703");
+  assert.equal(result.target.url, `${CONFIG.url}/odoo/sale.order/703`);
+  assert.ok(fb.requests.some(request => request.route === "sale.order/read"));
+  assert.ok(fb.requests.every(request => request.url.startsWith(`${CONFIG.url}/json/2/`)));
+  assert.ok(fb.permissions.every(request => JSON.stringify(request) === JSON.stringify({ origins: [`${CONFIG.url}/*`] })));
+  assert.equal(writes(fb).length, 0);
+});
+
+test("removing or changing an Odoo alias list invalidates an existing record review", async () => {
+  const originalAlias = "https://hub.example.invalid, https://portal.example.invalid";
+  for (const urlAlias of ["", "https://hub.example.invalid", "https://hub.example.invalid, https://other-hub.example.invalid"]) {
+    const fb = await loadBackground({ storage: { ...CONFIG, urlAlias: originalAlias }, routes: {
+      "sale.order/read": () => [{ id: 703, name: "S00703", partner_id: false, state: "draft" }],
+    } });
+    const prepared = await fb.handle({ action: "prepareImport", messageId: 1, mode: "existing" });
+    assert.equal(prepared.ok, true, prepared.error);
+    const targetUrl = "https://portal.example.invalid/odoo/sale.order/703";
+    const checked = await fb.handle({ action: "checkRecordTarget", token: prepared.token, url: targetUrl });
+    assert.equal(checked.ok, true, checked.error);
+    const requestCount = fb.requests.length;
+    await fb.browser.storage.local.set({ urlAlias });
+    const commit = await fb.handle({ action: "importOpportunity", token: prepared.token, targetUrl });
+    assert.equal(commit.ok, false);
+    assert.match(commit.error, /settings changed after this review/);
+    const recheck = await fb.handle({ action: "checkRecordTarget", token: prepared.token, url: targetUrl });
+    assert.equal(recheck.ok, false);
+    assert.match(recheck.error, /connection settings changed/);
+    assert.equal(fb.requests.length, requestCount);
+    assert.equal(writes(fb).length, 0);
+  }
 });
 
 test("a custom chatter record resolves its action and posts to the checked model without creating CRM",async()=>{

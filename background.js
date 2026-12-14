@@ -14,7 +14,7 @@ import { createMessageIndicators } from "./lib/messageIndicators.js";
 import { createImportReviewState, emailSignature, attachmentIndices } from "./lib/importReviewState.js";
 
 const reviewState = createImportReviewState(browser.storage.local);
-const SETTINGS = ["url", "db", "apikey", "crmTeamId", "crmStageId", "connectionUid", "connectionUserName"];
+const SETTINGS = ["url", "urlAlias", "db", "apikey", "crmTeamId", "crmStageId", "connectionUid", "connectionUserName"];
 const sessions = new Map();
 const importer = createOpportunityImporter({ storage: browser.storage.local });
 const messageLinks = createMessageLinkStore(browser.storage.local);
@@ -323,7 +323,7 @@ export async function handleMessage(msg) {
       await permitted(cfg);
       const details = await connectionDetails(cfg);
       destinationFromDetails(cfg, details);
-      await browser.storage.local.set({ url: cfg.url, db: cfg.db, apikey: cfg.apikey,
+      await browser.storage.local.set({ url: cfg.url, urlAlias: cfg.urlAlias, db: cfg.db, apikey: cfg.apikey,
         crmTeamId: cfg.crmTeamId, crmStageId: cfg.crmStageId, connectionUid: details.uid, connectionUserName: details.userName });
       sessions.clear();
       return { ok: true };

@@ -44,6 +44,73 @@ test("canonical, model-prefixed and legacy form URLs retain model and record ide
  assert.deepEqual(parseRecordUrl(cfg,cfg.url+'/odoo/action-72/703'),{actionId:72,id:703});
  assert.deepEqual(parseRecordUrl(cfg,cfg.url+'/odoo/sales/703/invoices/24'),{actionPath:'invoices',id:24});
 });
+
+test("configured primary and alias domains accept modern and legacy record links",()=>{
+ const config={...cfg,url:'https://elkor.odoo.com',urlAlias:'https://hub.elkor.net',db:'elkor'};
+ for(const origin of [config.url,config.urlAlias]){
+  for(const path of ['/odoo/sale.order/703','/odoo/m-sale.order/703','/web#model=sale.order&id=703&view_type=form','/odoo/sale.order/703?db=elkor']){
+   assert.deepEqual(parseRecordUrl(config,origin+path),{model:'sale.order',id:703});
+  }
+ }
+ assert.throws(()=>parseRecordUrl({...config,urlAlias:''},config.urlAlias+'/odoo/sale.order/703'));
+});
+
+test("every comma-separated alias accepts modern and legacy record links with exact origins",()=>{
+ const aliases=['https://hub.elkor.net','https://portal.elkor.net','https://office.elkor.net'];
+ const config={...cfg,url:'https://elkor.odoo.com',urlAlias:aliases.join(', '),db:'elkor'};
+ for(const origin of [config.url,...aliases]){
+  for(const path of ['/odoo/sale.order/703','/odoo/m-sale.order/703','/web#model=sale.order&id=703&view_type=form','/odoo/sale.order/703?db=elkor']){
+   assert.deepEqual(parseRecordUrl(config,origin+path),{model:'sale.order',id:703});
+  }
+ }
+ for(const url of ['https://portal.elkor.net.attacker.invalid/odoo/sale.order/703','https://sub.office.elkor.net/odoo/sale.order/703','https://office.elkor.net:444/odoo/sale.order/703','https://portal.elkor.net/odoo/sale.order/703?db=another','https://office.elkor.net/odoo/sale.order/703?access_token=example']){
+  assert.throws(()=>parseRecordUrl(config,url),undefined,url);
+ }
+ assert.throws(()=>parseRecordUrl({...config,urlAlias:aliases[0]},aliases[1]+'/odoo/sale.order/703'));
+});
+
+test("second and third aliases resolve through the primary connection and return primary links",async()=>{
+ const aliases=['https://hub.elkor.net','https://portal.elkor.net','https://office.elkor.net'];
+ const config={...cfg,url:'https://elkor.odoo.com',urlAlias:aliases.join(', ')};
+ for(const origin of aliases.slice(1)){
+  const calls=[];
+  const result=await resolveRecordUrl(config,origin+'/odoo/sales/703',async(c,route,args)=>{
+   assert.equal(c.url,config.url);calls.push(route);
+   if(route==='ir.actions.act_window/search_read')return [{id:7,type:'ir.actions.act_window',res_model:'sale.order'}];
+   assert.equal(route,'sale.order/read');assert.deepEqual(args.ids,[703]);return [order];
+  });
+  assert.deepEqual(calls,['ir.actions.act_window/search_read','sale.order/read']);
+  assert.equal(result.url,config.url+'/odoo/sale.order/703');
+ }
+});
+
+test("alias links resolve through the primary connection and produce primary links",async()=>{
+ const config={...cfg,url:'https://elkor.odoo.com',urlAlias:'https://hub.elkor.net'};
+ const calls=[];
+ const result=await resolveRecordUrl(config,config.urlAlias+'/odoo/sales/703',async(c,route,args)=>{
+  assert.equal(c.url,config.url);calls.push(route);
+  if(route==='ir.actions.act_window/search_read')return [{id:7,type:'ir.actions.act_window',res_model:'sale.order'}];
+  assert.equal(route,'sale.order/read');assert.deepEqual(args.ids,[703]);return [order];
+ });
+ assert.deepEqual(calls,['ir.actions.act_window/search_read','sale.order/read']);
+ assert.equal(result.url,config.url+'/odoo/sale.order/703');
+});
+
+test("an alias does not permit other origins, credentials, share links or another database",async()=>{
+ const config={...cfg,url:'https://elkor.odoo.com',urlAlias:'https://hub.elkor.net',db:'elkor'};
+ for(const url of [
+  'https://hub.elkor.net.attacker.invalid/odoo/sale.order/703',
+  'https://sub.hub.elkor.net/odoo/sale.order/703',
+  'https://hub.elkor.net:444/odoo/sale.order/703',
+  'http://hub.elkor.net/odoo/sale.order/703',
+  'https://user:password@hub.elkor.net/odoo/sale.order/703',
+  'https://other.odoo.com/odoo/sale.order/703',
+  'https://hub.elkor.net/odoo/sale.order/703?access_token=example',
+  'https://hub.elkor.net/odoo/sale.order/703?db=another',
+ ]){
+  let calls=0;await assert.rejects(resolveRecordUrl(config,url,async()=>{calls++;return [];}));assert.equal(calls,0,url);
+ }
+});
 test("cross-server, malformed, ambiguous, list, portal and unsaved links fail before API calls",async()=>{
  for(const url of ['https://other.odoo.com/odoo/sales/703',cfg.url+':444/odoo/sales/703','https://name:pass@elkor-staging-2026-12-07.odoo.com/odoo/sales/703',cfg.url+'/odoo/sales',cfg.url+'/odoo/sales/new',cfg.url+'/odoo/sales/0',cfg.url+'/odoo/m-res%2Fpartner/703',cfg.url+'/my/orders/703?access_token=secret',cfg.url+'/web#model=sale.order&id=1&id=2',cfg.url+'/odoo/sales/703?db=other']){
   let calls=0;await assert.rejects(resolveRecordUrl(cfg,url,async()=>{calls++;return [];}));assert.equal(calls,0,url);
